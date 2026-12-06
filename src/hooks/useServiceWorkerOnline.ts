@@ -75,9 +75,8 @@ export function useServiceWorkerOnline() {
     }
   }, []);
 
-  // Actively test actual internet connection by fetching a tiny asset with no-cache
+  // Probe connection only on explicit manual retry or when browser regains network (zero idle polling)
   const probeRealConnection = useCallback(async (): Promise<boolean> => {
-    // If browser definitely reports offline, skip probe
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
       setIsOnline(false);
       setWasOffline(true);
@@ -87,22 +86,22 @@ export function useServiceWorkerOnline() {
     try {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 3000);
-      const res = await fetch(`/favicon.png?_probe=${Date.now()}`, {
+      const res = await fetch('/manifest.json', {
         method: 'HEAD',
-        cache: 'no-store',
         signal: controller.signal
       });
       clearTimeout(timer);
 
-      const online = res.status >= 200 && res.status < 400;
+      const online = res.status >= 200 && res.status < 500;
       setIsOnline(online);
       if (!online) setWasOffline(true);
       return online;
     } catch {
-      // Network failed or timed out
-      setIsOnline(false);
-      setWasOffline(true);
-      return false;
+      // If navigator.onLine is true, do not lock the UI into false offline state just because origin host is unreachable
+      const online = typeof navigator !== 'undefined' ? navigator.onLine : true;
+      setIsOnline(online);
+      if (!online) setWasOffline(true);
+      return online;
     }
   }, []);
 
@@ -118,17 +117,16 @@ export function useServiceWorkerOnline() {
   useEffect(() => {
     if (typeof window === 'undefined') return;
 
-    // 1. Initial check
     pingServiceWorker();
 
     const handleWindowOnline = () => {
+      setIsOnline(true);
       setIsReconnecting(true);
-      // Give connection a split second to stabilize then probe
       setTimeout(() => {
         probeRealConnection().finally(() => {
           setIsReconnecting(false);
         });
-      }, 500);
+      }, 400);
     };
 
     const handleWindowOffline = () => {
@@ -139,17 +137,9 @@ export function useServiceWorkerOnline() {
     window.addEventListener('online', handleWindowOnline);
     window.addEventListener('offline', handleWindowOffline);
 
-    // Periodic heartbeat probe every 12 seconds when page is visible
-    const heartbeat = setInterval(() => {
-      if (document.visibilityState === 'visible') {
-        probeRealConnection();
-      }
-    }, 12000);
-
     return () => {
       window.removeEventListener('online', handleWindowOnline);
       window.removeEventListener('offline', handleWindowOffline);
-      clearInterval(heartbeat);
       if (probeTimeoutRef.current) clearTimeout(probeTimeoutRef.current);
     };
   }, [pingServiceWorker, probeRealConnection]);

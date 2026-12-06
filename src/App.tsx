@@ -146,8 +146,10 @@ function MainApp() {
   useEffect(() => {
     let active = true;
     const syncHealth = async () => {
+      if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       try {
-        const resp = await fetch('/api/channels/health', { cache: 'no-store' });
+        const resp = await fetch('/api/channels/health');
         if (!resp.ok) return;
         const data = await resp.json();
         if (!active || !data?.success) return;
@@ -160,7 +162,7 @@ function MainApp() {
       } catch {}
     };
     void syncHealth();
-    const timer = setInterval(syncHealth, 120_000);
+    const timer = setInterval(syncHealth, 600_000);
     return () => {
       active = false;
       clearInterval(timer);

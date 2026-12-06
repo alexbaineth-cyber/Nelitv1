@@ -862,15 +862,21 @@ function getSerializedExp(tokenData: CdnTokenRecord): number {
   return PERMANENT_EXP_UNIX;
 }
 
-// Warm immediately on server start and monitor health every 45s
-void triggerBackgroundTokenRefresh('').catch(() => {});
-setInterval(() => {
-  void triggerBackgroundTokenRefresh('').catch(() => {});
-}, TOKEN_SOFT_TTL_MS);
+const IS_SERVERLESS = Boolean(
+  process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.NETLIFY
+);
 
-// Start 24/7 Channel Health Guardian & Neli AI Knowledge Sync (Channels + Firebase Movies)
-channelHealthGuardian.start();
-neliAiKnowledge.start();
+if (!IS_SERVERLESS) {
+  // Warm immediately on persistent Node server start and monitor health
+  void triggerBackgroundTokenRefresh('').catch(() => {});
+  setInterval(() => {
+    void triggerBackgroundTokenRefresh('').catch(() => {});
+  }, TOKEN_SOFT_TTL_MS);
+
+  // Start 24/7 Channel Health Guardian & Neli AI Knowledge Sync (Channels + Firebase Movies)
+  channelHealthGuardian.start();
+  neliAiKnowledge.start();
+}
 
 // InMobi authorized digital sellers (ads.txt) endpoint
 const INMOBI_ADS_TXT_FALLBACK = `inmobi.com, 6db4aff5416d4bb7b0ba0b274749cc7c, DIRECT, 83e75a7ae333ca9d
@@ -1386,7 +1392,7 @@ app.get(['/api/health', '/healthz'], (_req: Request, res: Response) => {
 });
 
 app.get('/api/channels/health', (_req: Request, res: Response) => {
-  res.setHeader('Cache-Control', 'public, max-age=15, stale-while-revalidate=60');
+  res.setHeader('Cache-Control', 'public, max-age=60, s-maxage=300, stale-while-revalidate=900');
   const snap = channelHealthGuardian.getSnapshot();
   res.json({
     success: true,
@@ -1717,7 +1723,10 @@ app.get(['/api/ai/knowledge', '/v1/neli-ai/knowledge'], async (req: Request, res
 app.get(['/baynithalex/api', '/baynithalex/api/'], async (req: Request, res: Response) => {
   const force = req.query.refresh === 'true' || req.query.fresh === '1';
   res.setHeader('Content-Type', 'application/json');
-  res.setHeader('Cache-Control', 'public, max-age=15, stale-while-revalidate=60');
+  res.setHeader(
+    'Cache-Control',
+    force ? 'no-store, max-age=0' : 'public, max-age=30, s-maxage=300, stale-while-revalidate=900'
+  );
   const tokenData = await getOrFetchCdnToken(force);
   const exposedExp = getSerializedExp(tokenData);
   const isPermanent = tokenData.cdnHost.includes('cdn77.org');
@@ -1755,7 +1764,10 @@ app.get('/baynithalex/api/channels', async (req: Request, res: Response) => {
   const { channelsJson } = getMemoizedLiveChannels(tokenData, includeOffline);
 
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
-  res.setHeader('Cache-Control', 'public, max-age=15, stale-while-revalidate=60');
+  res.setHeader(
+    'Cache-Control',
+    force ? 'no-store, max-age=0' : 'public, max-age=30, s-maxage=300, stale-while-revalidate=900'
+  );
   res.send(channelsJson);
 });
 
@@ -1767,7 +1779,10 @@ app.get(['/baynithalex/api/app', '/baynithalex/api/bootstrap'], async (req: Requ
   const { appJson } = getMemoizedLiveChannels(tokenData, includeOffline);
 
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
-  res.setHeader('Cache-Control', 'public, max-age=15, stale-while-revalidate=60');
+  res.setHeader(
+    'Cache-Control',
+    force ? 'no-store, max-age=0' : 'public, max-age=30, s-maxage=300, stale-while-revalidate=900'
+  );
   res.send(appJson);
 });
 
@@ -1778,7 +1793,10 @@ app.get(['/baynithalex/api/cdn-token', '/baynithalex/api/token'], async (req: Re
   const tokenData = await getOrFetchCdnToken(force, excludeProvider);
   const exposedExp = getSerializedExp(tokenData);
   const isPermanent = tokenData.cdnHost.includes('cdn77.org');
-  res.setHeader('Cache-Control', 'public, max-age=15, stale-while-revalidate=60');
+  res.setHeader(
+    'Cache-Control',
+    force ? 'no-store, max-age=0' : 'public, max-age=30, s-maxage=300, stale-while-revalidate=900'
+  );
   res.json({
     success: true,
     server: 'NeliTv Server',
@@ -2233,7 +2251,9 @@ app.all('/api/proxy-stream', async (req: Request, res: Response) => {
     const lowerUrl = targetUrl.toLowerCase();
     const looksLikeMpd = lowerUrl.includes('.mpd');
     const looksLikeHls = lowerUrl.includes('.m3u8');
-    const manifestCacheKey = `${proxyOrigin}|${ptParam}|${req.query.directSegments === '1' ? 'ds1' : 'ds0'}|${req.query.raw === '1' ? 'raw1' : 'raw0'}|${targetUrl}`;
+    const forceProxySegments = req.query.proxySegments === '1';
+    const forceDirectSegments = req.query.directSegments === '1';
+    const manifestCacheKey = `${proxyOrigin}|${ptParam}|${forceProxySegments ? 'ps1' : forceDirectSegments ? 'ds1' : 'auto'}|${req.query.raw === '1' ? 'raw1' : 'raw0'}|${targetUrl}`;
 
     if (req.method === 'GET' && (looksLikeMpd || looksLikeHls)) {
       const cachedFresh = manifestEdgeCache.getFresh(manifestCacheKey);
@@ -2260,7 +2280,9 @@ app.all('/api/proxy-stream', async (req: Request, res: Response) => {
           const rawText = await response.text();
           if (isMpdManifest) {
             const baseDir = activeTargetUrl.substring(0, activeTargetUrl.lastIndexOf('/') + 1);
-            const useDirectSegments = req.query.directSegments === '1';
+            const isCorsFriendlyCdn =
+              activeTargetUrl.includes('cdn77.org') || activeTargetUrl.includes('azamtvltd');
+            const useDirectSegments = !forceProxySegments && (forceDirectSegments || isCorsFriendlyCdn);
             const segmentBaseUrl = useDirectSegments
               ? baseDir
               : `${proxyOrigin}/api/proxy-relay/${createSignedProxyDirToken(baseDir, pt)}/`;
@@ -2418,7 +2440,9 @@ app.all('/api/proxy-stream', async (req: Request, res: Response) => {
       res.setHeader('Cache-Control', 'no-store, max-age=0');
       const rawText = await response.text();
       const baseDir = activeTargetUrl.substring(0, activeTargetUrl.lastIndexOf('/') + 1);
-      const useDirectSegments = req.query.directSegments === '1';
+      const isCorsFriendlyCdn =
+        activeTargetUrl.includes('cdn77.org') || activeTargetUrl.includes('azamtvltd');
+      const useDirectSegments = !forceProxySegments && (forceDirectSegments || isCorsFriendlyCdn);
       const segmentBaseUrl = useDirectSegments
         ? baseDir
         : `${proxyOrigin}/api/proxy-relay/${createSignedProxyDirToken(baseDir, pt)}/`;

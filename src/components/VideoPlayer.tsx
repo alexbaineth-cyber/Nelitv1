@@ -324,7 +324,7 @@ function persistAbrBandwidthEstimate(bps: number) {
 
   const isEmbedded = channel.streamFormat === 'embed' || Boolean(channel.embedUrl);
 
-  // Continuous token keeper for Azam channels so live streams never hit token expiration
+  // Token keeper only runs if using a temporary expiring azamtvltd host (permanent cdn77 never expires)
   useEffect(() => {
     const isAzam =
       channel.isAzam ||
@@ -333,6 +333,7 @@ function persistAbrBandwidthEstimate(bps: number) {
     if (!isAzam) return;
 
     const keeper = setInterval(async () => {
+      if (activeCdnHostRef.current.includes('cdn77.org')) return;
       try {
         const fresh = await getLiveCdnToken(false);
         if (fresh?.token) {
@@ -341,7 +342,7 @@ function persistAbrBandwidthEstimate(bps: number) {
           activeProviderRef.current = fresh.provider || activeProviderRef.current;
         }
       } catch {}
-    }, 45 * 1000);
+    }, 10 * 60 * 1000);
 
     return () => clearInterval(keeper);
   }, [channel.id, channel.isAzam, channel.streamUrl]);
@@ -680,7 +681,7 @@ function persistAbrBandwidthEstimate(bps: number) {
                 } catch {}
 
                 if (useSegmentProxyRef.current) {
-                  return `/api/proxy-stream?url=${encodeURIComponent(updatedUri)}&app=nelitv`;
+                  return `/api/proxy-stream?url=${encodeURIComponent(updatedUri)}&directSegments=1&app=nelitv`;
                 }
               }
               return updatedUri;
@@ -699,7 +700,7 @@ function persistAbrBandwidthEstimate(bps: number) {
               hasTriedProxyFallback = true;
               useSegmentProxyRef.current = true;
               try {
-                const proxyUrl = `/api/proxy-stream?url=${encodeURIComponent(targetUrl)}&app=nelitv`;
+                const proxyUrl = `/api/proxy-stream?url=${encodeURIComponent(targetUrl)}&directSegments=1&app=nelitv`;
                 await shakaPlayerRef.current.load(proxyUrl);
                 if (isMounted) await attemptAutoPlay();
               } catch {}

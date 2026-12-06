@@ -30,7 +30,7 @@ let inMemoryToken: CdnTokenData = createPermanentCdnRecord();
 let lastFetchTime = 0;
 let inFlightPromise: Promise<CdnTokenData> | null = null;
 let keeperStarted = false;
-const TOKEN_CACHE_DURATION = 45 * 1000;
+const TOKEN_CACHE_DURATION = 30 * 60 * 1000;
 const prewarmedOrigins = new Set<string>();
 
 function cleanTokenValue(token: string): string {
@@ -283,16 +283,24 @@ export function prewarmChannelConnection(channel: Channel): void {
   } catch {}
 }
 
-/** Keep CDN token/host state synced in background */
+/** Keep CDN token/host state synced in background without hammering serverless origin */
 export function warmLiveCdnToken(): void {
-  getLiveCdnToken(false).catch(() => {});
+  if (!inMemoryToken?.cdnHost?.includes('cdn77.org')) {
+    getLiveCdnToken(false).catch(() => {});
+  }
   if (!keeperStarted && typeof window !== 'undefined') {
     keeperStarted = true;
     setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+      if (inMemoryToken?.cdnHost?.includes('cdn77.org') && Date.now() - lastFetchTime < TOKEN_CACHE_DURATION) {
+        return;
+      }
       const nowSec = Math.floor(Date.now() / 1000);
       const nearExpiry = Boolean(inMemoryToken?.exp && inMemoryToken.exp - nowSec < 300);
-      getLiveCdnToken(nearExpiry).catch(() => {});
-    }, 45 * 1000);
+      if (nearExpiry || Date.now() - lastFetchTime >= TOKEN_CACHE_DURATION) {
+        getLiveCdnToken(nearExpiry).catch(() => {});
+      }
+    }, 5 * 60 * 1000);
   }
 }
 
