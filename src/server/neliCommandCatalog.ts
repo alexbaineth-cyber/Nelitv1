@@ -437,9 +437,9 @@ const APP_INTENT_RULES: AppIntentRule[] = [
       deepLinkPath: '/download',
       targetId: 'nelitv-tv',
       targetName: 'NeliTv Smart TV',
-      replySw: 'NeliTv kwenye Smart TV (Android TV) ni BURE 100% bila login wala malipo! APK moja inafanya kazi kwenye simu na TV, na inajisasisha ndani ya app (SANIKISHA). Pakua katika nelitv.online/download au APKPure (nelitv.apk.com).',
-      replyEn: 'NeliTv on Smart TV is 100% FREE with zero login or ads. The unified APK installs on Android phones, TV boxes, and Smart TVs via nelitv.online/download or APKPure.',
-      speechEn: 'NeliTv on Smart TV is 100 percent free with no login needed. You can get the APK at nelitv dot online.'
+      replySw: 'NeliTv kwenye Smart TV (Android TV) ni BURE 100% bila login wala malipo! APK moja inafanya kazi kwenye simu na TV, na inajisasisha ndani ya app (SANIKISHA). Pakua katika your-max-tv-tanzania-live-tv-sports.ai.studio/download au APKPure (nelitv.apk.com).',
+      replyEn: 'NeliTv on Smart TV is 100% FREE with zero login or ads. The unified APK installs on Android phones, TV boxes, and Smart TVs via your-max-tv-tanzania-live-tv-sports.ai.studio/download or APKPure.',
+      speechEn: 'NeliTv on Smart TV is 100 percent free with no login needed. You can get the APK from the official NeliTv download page.'
     })
   },
   {
@@ -538,8 +538,8 @@ const APP_INTENT_RULES: AppIntentRule[] = [
         return {
           actionType: 'NONE',
           deepLinkPath: '/contact',
-          replySw: 'Unaweza kuwasiliana na timu ya NeliTv moja kwa moja kupitia ukurasa wa Mawasiliano (nelitv.online/contact).',
-          replyEn: 'You can reach NeliTv support anytime at nelitv.online/contact.',
+          replySw: 'Unaweza kuwasiliana na timu ya NeliTv moja kwa moja kupitia ukurasa wa Mawasiliano (your-max-tv-tanzania-live-tv-sports.ai.studio/contact).',
+          replyEn: 'You can reach NeliTv support anytime at your-max-tv-tanzania-live-tv-sports.ai.studio/contact.',
           speechEn: 'You can contact NeliTv support on our Contact page.'
         };
       }
@@ -574,7 +574,7 @@ const APP_INTENT_RULES: AppIntentRule[] = [
       deepLinkPath: '/download',
       targetId: 'offline-downloads',
       targetName: 'NeliTv Android App',
-      replySw: 'Upakuaji wa filamu za offline, Watchlist na Historia ya kutazama vinahifadhiwa ndani ya NeliTv Android App (nelitv.online/download).',
+      replySw: 'Upakuaji wa filamu za offline, Watchlist na Historia ya kutazama vinahifadhiwa ndani ya NeliTv Android App (your-max-tv-tanzania-live-tv-sports.ai.studio/download).',
       replyEn: 'Offline movie downloads, Watchlist, and Watch History are built right into the NeliTv Android App.',
       speechEn: 'Offline downloads and your watchlist are ready inside the NeliTv Android App.'
     })

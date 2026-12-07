@@ -8,7 +8,9 @@ import {
   matchCustomTrainedRule
 } from './neliCommandCatalog.ts';
 
-const PUBLIC_SITE_URL = (process.env.NELITV_PUBLIC_URL || 'https://nelitv.online').replace(/\/+$/, '');
+const PUBLIC_SITE_URL = (
+  process.env.NELITV_PUBLIC_URL || 'https://your-max-tv-tanzania-live-tv-sports.ai.studio'
+).replace(/\/+$/, '');
 
 export type NeliPlatform = 'android' | 'android-tv' | 'web';
 
@@ -202,10 +204,10 @@ const NELITV_FAQ_KNOWLEDGE_BASE: FaqEntry[] = [
     patterns: [
       /\b(smart tv|android tv|leanback|weka kwenye tv|install.*tv|tv bure|tv free|sanikisha|remote)\b/i
     ],
-    swReply: 'NeliTv APK moja inafanya kazi kwenye simu na Smart TV (Android TV). Kwenye Smart TV ni bure 100% bila login wala matangazo — pakua APK kutoka nelitv.online/download au APKPure (nelitv.apk.com).',
-    swSpeech: 'NeliTv Smart TV ni bure bila login. Pakua APK moja kwenye nelitv dot online au APKPure.',
-    enReply: 'The unified NeliTv APK runs on both Android phones and Smart TVs. Smart TV mode is 100% free with zero login or ads — get it at nelitv.online/download or APKPure (nelitv.apk.com).',
-    enSpeech: 'NeliTv Smart TV is 100 percent free with no login. Download the APK at nelitv dot online.',
+    swReply: `NeliTv APK moja inafanya kazi kwenye simu na Smart TV (Android TV). Kwenye Smart TV ni bure 100% bila login wala matangazo — pakua APK kutoka ${PUBLIC_SITE_URL}/download au APKPure (nelitv.apk.com).`,
+    swSpeech: 'NeliTv Smart TV ni bure bila login. Pakua APK moja kwenye ukurasa rasmi wa NeliTv au APKPure.',
+    enReply: `The unified NeliTv APK runs on both Android phones and Smart TVs. Smart TV mode is 100% free with zero login or ads — get it at ${PUBLIC_SITE_URL}/download or APKPure (nelitv.apk.com).`,
+    enSpeech: 'NeliTv Smart TV is 100 percent free with no login. Download the APK from the official NeliTv download page.',
     actionType: 'OPEN_DOWNLOAD',
     deepLink: `${PUBLIC_SITE_URL}/download`,
     targetId: 'nelitv-apk',
@@ -230,9 +232,9 @@ const NELITV_FAQ_KNOWLEDGE_BASE: FaqEntry[] = [
     patterns: [
       /\b(download movie|offline|pakua movie|pakua filamu|hifadhi movie|tazama bila bando|watch offline)\b/i
     ],
-    swReply: 'Unaweza kupakua filamu na tamthilia kwa ajili ya kutazama offline moja kwa moja ndani ya NeliTv Android App (nelitv.online/download).',
+    swReply: `Unaweza kupakua filamu na tamthilia kwa ajili ya kutazama offline moja kwa moja ndani ya NeliTv Android App (${PUBLIC_SITE_URL}/download).`,
     swSpeech: 'Upakuaji wa filamu za offline unapatikana ndani ya NeliTv Android App.',
-    enReply: 'Offline movie downloads are available inside the NeliTv Android App (download at nelitv.online/download).',
+    enReply: `Offline movie downloads are available inside the NeliTv Android App (download at ${PUBLIC_SITE_URL}/download).`,
     enSpeech: 'Offline movie downloads are supported inside the NeliTv Android App.',
     actionType: 'OPEN_DOWNLOAD',
     deepLink: `${PUBLIC_SITE_URL}/download`,

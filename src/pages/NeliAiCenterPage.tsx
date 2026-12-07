@@ -324,10 +324,10 @@ export const NeliAiCenterPage: React.FC<NeliAiCenterPageProps> = ({ onBack }) =>
   };
 
   const permanentKey = config?.apiKey || 'neli_ai_live_255_tanzania_center_key_01';
-  const commandUrl = config?.endpoints.command || 'https://nelitv.online/v1/neli-ai/command';
-  const commandsCatalogUrl = config?.endpoints.commandsCatalog || 'https://nelitv.online/v1/neli-ai/commands';
-  const knowledgeUrl = config?.endpoints.knowledge || 'https://nelitv.online/v1/neli-ai/knowledge';
-  const moviesUrl = config?.endpoints.movies || 'https://nelitv.online/v1/neli-ai/movies';
+  const commandUrl = config?.endpoints.command || 'https://your-max-tv-tanzania-live-tv-sports.ai.studio/v1/neli-ai/command';
+  const commandsCatalogUrl = config?.endpoints.commandsCatalog || 'https://your-max-tv-tanzania-live-tv-sports.ai.studio/v1/neli-ai/commands';
+  const knowledgeUrl = config?.endpoints.knowledge || 'https://your-max-tv-tanzania-live-tv-sports.ai.studio/v1/neli-ai/knowledge';
+  const moviesUrl = config?.endpoints.movies || 'https://your-max-tv-tanzania-live-tv-sports.ai.studio/v1/neli-ai/movies';
 
   const codeSnippets: Record<'curl' | 'kotlin' | 'web' | 'python', string> = {
     curl: `curl -X POST "${commandUrl}" \\

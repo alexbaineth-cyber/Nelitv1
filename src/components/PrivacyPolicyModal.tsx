@@ -130,7 +130,7 @@ export const PrivacyPolicyModal: React.FC<PrivacyPolicyModalProps> = ({ isOpen, 
             <div className="p-3 rounded-2xl bg-neutral-900 border border-neutral-800 text-neutral-300 font-mono text-xs">
               <div>Makao Makuu: Mombasa, Kenya (Inafanya kazi Tanzania pekee)</div>
               <div className="mt-1">Barua Pepe: support@nelitv.online</div>
-              <div className="mt-1">Tovuti Rasmi: https://nelitv.online</div>
+              <div className="mt-1">Tovuti Rasmi: https://your-max-tv-tanzania-live-tv-sports.ai.studio</div>
             </div>
           </div>
         </div>

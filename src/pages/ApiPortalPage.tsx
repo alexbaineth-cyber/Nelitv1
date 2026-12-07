@@ -23,7 +23,7 @@ interface ApiPortalPageProps {
   onChangeRouteTab?: (tab: 'server' | 'api' | 'stream-generator') => void;
 }
 
-const BASE_LINK = 'https://nelitv.online';
+const BASE_LINK = 'https://your-max-tv-tanzania-live-tv-sports.ai.studio';
 const PORTAL_TOKEN_STORAGE_KEY = 'nelitv_portal_token';
 
 export const ApiPortalPage: React.FC<ApiPortalPageProps> = ({

@@ -15,7 +15,7 @@ interface LiveTokenState {
   refreshIntervalSeconds?: number;
 }
 
-const BASE_URL = 'https://nelitv.online';
+const BASE_URL = 'https://your-max-tv-tanzania-live-tv-sports.ai.studio';
 const APP_AUTH_KEY = 'neli_sec_9971ab4f7831d8e0e5c9429b9f71c';
 
 function formatCountdown(expSeconds: number | null, nowSec: number): string {
@@ -41,10 +41,38 @@ export const NeliTvServerPanel: React.FC = () => {
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   // Live endpoint tester state
-  const [activeTestEndpoint, setActiveTestEndpoint] = useState<'cdn-token' | 'app' | 'channels'>('cdn-token');
+  const [activeTestEndpoint, setActiveTestEndpoint] = useState<'cdn-token' | 'app' | 'channels' | 'azam-resolver'>('cdn-token');
   const [testJson, setTestJson] = useState<any | null>(null);
   const [testMeta, setTestMeta] = useState<{ status: number; ms: number; path: string } | null>(null);
   const [isTesting, setIsTesting] = useState<boolean>(false);
+
+  // Managed Azam TV Live Override Editor state
+  const [ovChannels, setOvChannels] = useState<Array<{
+    id: string;
+    slug: string;
+    name: string;
+    defaultStreamUrl: string;
+    defaultFormat: 'dash' | 'hls' | 'mp4';
+    defaultClearKeys: Record<string, string> | null;
+    override: {
+      channelId: string;
+      streamUrl?: string;
+      streamFormat?: 'dash' | 'hls' | 'mp4';
+      clearKeys?: Record<string, string>;
+      preferProxy?: boolean;
+      updatedAt?: string;
+    } | null;
+  }>>([]);
+  const [globalCdnHostInput, setGlobalCdnHostInput] = useState<string>('');
+  const [globalTokenInput, setGlobalTokenInput] = useState<string>('');
+  const [isSavingGlobalOv, setIsSavingGlobalOv] = useState<boolean>(false);
+  const [ovStatusMsg, setOvStatusMsg] = useState<string | null>(null);
+  const [editingChannelId, setEditingChannelId] = useState<string | null>(null);
+  const [editStreamUrl, setEditStreamUrl] = useState<string>('');
+  const [editFormat, setEditFormat] = useState<'dash' | 'hls' | 'mp4'>('dash');
+  const [editClearKeyPair, setEditClearKeyPair] = useState<string>('');
+  const [editPreferProxy, setEditPreferProxy] = useState<boolean>(false);
+  const [isSavingChannelOv, setIsSavingChannelOv] = useState<boolean>(false);
 
   // App integration code tab
   const [codeLang, setCodeLang] = useState<'kotlin' | 'flutter' | 'js' | 'curl'>('kotlin');
@@ -89,9 +117,31 @@ export const NeliTvServerPanel: React.FC = () => {
     }
   }, []);
 
+  const fetchManagedOverrides = useCallback(async () => {
+    try {
+      const portalToken = sessionStorage.getItem('nelitv_portal_token') || '';
+      if (!portalToken) return;
+      const res = await fetch(`/api/portal/azam-overrides?_t=${Date.now()}`, {
+        cache: 'no-store',
+        headers: {
+          Authorization: `Bearer ${portalToken}`,
+          'X-Portal-Token': portalToken
+        }
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data?.success) {
+        setGlobalCdnHostInput(data.state?.globalCdnHost || '');
+        setGlobalTokenInput(data.state?.globalToken || '');
+        setOvChannels(Array.isArray(data.channels) ? data.channels : []);
+      }
+    } catch {}
+  }, []);
+
   useEffect(() => {
     fetchTokenStatus(false);
-  }, [fetchTokenStatus]);
+    void fetchManagedOverrides();
+  }, [fetchTokenStatus, fetchManagedOverrides]);
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -100,7 +150,94 @@ export const NeliTvServerPanel: React.FC = () => {
     return () => clearInterval(timer);
   }, []);
 
-  const runEndpointTest = async (mode: 'cdn-token' | 'app' | 'channels') => {
+  const saveGlobalOverride = async (clear = false) => {
+    const portalToken = sessionStorage.getItem('nelitv_portal_token') || '';
+    if (!portalToken) return;
+    setIsSavingGlobalOv(true);
+    setOvStatusMsg(null);
+    try {
+      const res = await fetch('/api/portal/azam-overrides/global', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${portalToken}`,
+          'X-Portal-Token': portalToken
+        },
+        body: JSON.stringify({
+          globalCdnHost: clear ? '' : globalCdnHostInput.trim(),
+          globalToken: clear ? '' : globalTokenInput.trim()
+        })
+      });
+      if (res.ok) {
+        setOvStatusMsg(clear ? 'Override ya Token/Host imeondolewa.' : 'CDN Host na Token mpya zimehifadhiwa live!');
+        await fetchManagedOverrides();
+        await fetchTokenStatus(false);
+      }
+    } finally {
+      setIsSavingGlobalOv(false);
+    }
+  };
+
+  const openChannelOverrideEditor = (ch: typeof ovChannels[number]) => {
+    setEditingChannelId(ch.id);
+    setEditStreamUrl(ch.override?.streamUrl || '');
+    setEditFormat(ch.override?.streamFormat || ch.defaultFormat || 'dash');
+    const ck = ch.override?.clearKeys || ch.defaultClearKeys;
+    if (ck && Object.keys(ck).length > 0) {
+      const [kid, key] = Object.entries(ck)[0];
+      setEditClearKeyPair(`${kid}:${key}`);
+    } else {
+      setEditClearKeyPair('');
+    }
+    setEditPreferProxy(Boolean(ch.override?.preferProxy));
+    setOvStatusMsg(null);
+  };
+
+  const saveChannelOverride = async (channelId: string, clear = false) => {
+    const portalToken = sessionStorage.getItem('nelitv_portal_token') || '';
+    if (!portalToken) return;
+    setIsSavingChannelOv(true);
+    setOvStatusMsg(null);
+    try {
+      let parsedClearKeys: Record<string, string> | null = null;
+      if (!clear && editClearKeyPair.includes(':')) {
+        const [rawKid, rawKey] = editClearKeyPair.split(':');
+        const kid = (rawKid || '').trim().toLowerCase();
+        const key = (rawKey || '').trim().toLowerCase();
+        if (kid && key) {
+          parsedClearKeys = { [kid]: key };
+        }
+      }
+      const res = await fetch('/api/portal/azam-overrides/channel', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${portalToken}`,
+          'X-Portal-Token': portalToken
+        },
+        body: JSON.stringify(
+          clear
+            ? { channelId, clear: true }
+            : {
+                channelId,
+                streamUrl: editStreamUrl.trim(),
+                streamFormat: editFormat,
+                clearKeys: parsedClearKeys,
+                preferProxy: editPreferProxy
+              }
+        )
+      });
+      if (res.ok) {
+        setOvStatusMsg(clear ? 'Mabadiliko ya kituo yameondolewa.' : 'Link na mipangilio ya kituo imesasishwa live kwa App na Web!');
+        setEditingChannelId(null);
+        await fetchManagedOverrides();
+      }
+    } finally {
+      setIsSavingChannelOv(false);
+    }
+  };
+
+  const runEndpointTest = async (mode: 'cdn-token' | 'app' | 'channels' | 'azam-resolver') => {
     setActiveTestEndpoint(mode);
     setIsTesting(true);
     const path =
@@ -108,6 +245,8 @@ export const NeliTvServerPanel: React.FC = () => {
         ? '/baynithalex/api/app'
         : mode === 'channels'
         ? '/baynithalex/api/channels'
+        : mode === 'azam-resolver'
+        ? '/baynithalex/api/azam-resolver'
         : '/baynithalex/api/cdn-token';
 
     const start = performance.now();
@@ -137,6 +276,13 @@ export const NeliTvServerPanel: React.FC = () => {
 
   const serverEndpoints = [
     {
+      id: 'ep-azam-resolver',
+      method: 'GET',
+      label: 'Azam TV Resolver (app.nelitv.com — Azam Only)',
+      desc: 'Inatuma link mpya, token, ClearKeys na proxy ya vituo vya Azam pekee (Azam One, 2, Sinema Zetu, UTV, KIX, Wasafi, Crown, MBC 2, Sports 1-5) bila kugusa vituo vingine.',
+      url: `${BASE_URL}/baynithalex/api/azam-resolver`
+    },
+    {
       id: 'ep-token',
       method: 'GET',
       label: 'Live CDN Token',
@@ -162,27 +308,24 @@ export const NeliTvServerPanel: React.FC = () => {
       method: 'GET',
       label: 'NeliTv Stream Proxy',
       desc: 'Njia mbadala ya kucheza stream kupitia server ya NeliTv endapo kifaa kinazuia CDN moja kwa moja.',
-      url: `${BASE_URL}/api/proxy-stream?url={encodedStreamUrl}&app=nelitv`
+      url: `${BASE_URL}/api/proxy-stream?url={encodedStreamUrl}&app=nelitv&directSegments=1`
     }
   ];
 
   const integrationSnippets = {
     kotlin: `// Android (Kotlin + OkHttp + Media3 ExoPlayer)
-// 1. Vuta taarifa zote za NeliTv App Server kwa ombi moja:
+// 1. Vuta taarifa za vituo vya Azam pekee (bila kugusa vituo vingine vya ndani ya app):
 val request = Request.Builder()
-    .url("${BASE_URL}/baynithalex/api/app")
+    .url("${BASE_URL}/baynithalex/api/azam-resolver")
     .addHeader("X-Neli-Client", "nelitv-app")
     .addHeader("X-Neli-Api-Key", "${APP_AUTH_KEY}")
     .build()
 
 // JSON response inakupa:
-// - token & cdnHost (kwa auto-refresh kila sekunde 90 via /baynithalex/api/cdn-token)
-// - clearKeys (ramani ya KID -> KEY kwa Azam Sports, Sinema Zetu, n.k.)
-// - channels[].streamUrl (DASH/HLS tayari na token)
-// - channels[].proxyStreamUrl (backup kupitia NeliTv Server)
-
-// Mfano wa kujenga URL ya kituo ukiwa na token mpya:
-val streamUrl = "$cdnHost/tok_$token/live/eds/AzamSport1/DASH/AzamSport1.mpd?cdntoken=$token"`,
+// - token & cdnHost (auto-refresh)
+// - channels[].aliases (kuoanisha na majina ya vituo vilivyo hardcoded kwenye app)
+// - channels[].directUrl & channels[].proxyStreamUrl
+// - channels[].clearKeys (KID -> KEY map)`,
 
     flutter: `// Flutter / Dart (http + video_player / better_player)
 import 'dart:convert';
@@ -435,6 +578,17 @@ curl -s "${BASE_URL}/baynithalex/api/app" \\
 
           <div className="flex flex-wrap items-center gap-2">
             <button
+              onClick={() => runEndpointTest('azam-resolver')}
+              disabled={isTesting}
+              className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap shrink-0 ${
+                activeTestEndpoint === 'azam-resolver' && testJson
+                  ? 'bg-[#1ce783] text-[#04120b] font-bold'
+                  : 'bg-white/[0.07] hover:bg-white/[0.13] text-white border border-white/[0.08]'
+              }`}
+            >
+              Test /azam-resolver
+            </button>
+            <button
               onClick={() => runEndpointTest('cdn-token')}
               disabled={isTesting}
               className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap shrink-0 ${
@@ -443,7 +597,7 @@ curl -s "${BASE_URL}/baynithalex/api/app" \\
                   : 'bg-white/[0.07] hover:bg-white/[0.13] text-white border border-white/[0.08]'
               }`}
             >
-              Test /baynithalex/api/cdn-token
+              Test /cdn-token
             </button>
             <button
               onClick={() => runEndpointTest('app')}
@@ -454,7 +608,7 @@ curl -s "${BASE_URL}/baynithalex/api/app" \\
                   : 'bg-white/[0.07] hover:bg-white/[0.13] text-white border border-white/[0.08]'
               }`}
             >
-              Test /baynithalex/api/app
+              Test /api/app
             </button>
             <button
               onClick={() => runEndpointTest('channels')}
@@ -465,7 +619,7 @@ curl -s "${BASE_URL}/baynithalex/api/app" \\
                   : 'bg-white/[0.07] hover:bg-white/[0.13] text-white border border-white/[0.08]'
               }`}
             >
-              Test /baynithalex/api/channels
+              Test /channels
             </button>
           </div>
         </div>
@@ -556,6 +710,178 @@ curl -s "${BASE_URL}/baynithalex/api/app" \\
           <pre className="p-4 pt-12 sm:pt-4 sm:pr-36 rounded-lg bg-[#090c11] border border-white/[0.08] font-mono text-xs text-slate-200 overflow-x-auto leading-relaxed select-all">
             {integrationSnippets[codeLang]}
           </pre>
+        </div>
+      </section>
+
+      {/* Managed Azam TV Links & Global Token Override (for app.nelitv.com) */}
+      <section className="rounded-xl bg-[#141923] border border-white/[0.08] p-5 space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-white/[0.08] pb-4">
+          <div>
+            <h3 className="text-sm font-bold text-white flex items-center gap-2">
+              <Server className="w-4 h-4 text-[#1ce783]" />
+              <span>Badili Link &amp; Token za Vituo vya Azam (Live kwa app.nelitv.com)</span>
+            </h3>
+            <p className="text-xs text-slate-400 mt-0.5">
+              Ukibadili Token, CDN Host, au Link ya kituo kimojawapo hapa, app yako ya <code className="text-[#1ce783]">app.nelitv.com</code> inajibadili yenyewe bila update ya APK. Vituo vingine nje ya orodha hii vinaendelea kucheza vyenyewe.
+            </p>
+          </div>
+        </div>
+
+        {ovStatusMsg && (
+          <div className="px-4 py-2.5 rounded-lg bg-emerald-950/50 border border-emerald-500/30 text-emerald-200 text-xs font-medium">
+            {ovStatusMsg}
+          </div>
+        )}
+
+        {/* Global Token & Host Override */}
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end p-4 rounded-lg bg-[#0b0e14] border border-white/[0.06]">
+          <div className="md:col-span-5 space-y-1">
+            <label className="text-xs font-semibold text-slate-300">CDN Host Mpya (Hiari)</label>
+            <input
+              type="text"
+              value={globalCdnHostInput}
+              onChange={(e) => setGlobalCdnHostInput(e.target.value)}
+              placeholder="https://cdnedgch2.azamtvltd.co.tz"
+              className="w-full px-3 py-2 rounded-lg bg-[#141923] border border-white/[0.1] text-xs font-mono text-white focus:outline-none focus:border-[#1ce783]"
+            />
+          </div>
+          <div className="md:col-span-4 space-y-1">
+            <label className="text-xs font-semibold text-slate-300">Token Mpya (Hiari)</label>
+            <input
+              type="text"
+              value={globalTokenInput}
+              onChange={(e) => setGlobalTokenInput(e.target.value)}
+              placeholder="eyJ0eXAiOiJKV1Qi..."
+              className="w-full px-3 py-2 rounded-lg bg-[#141923] border border-white/[0.1] text-xs font-mono text-white focus:outline-none focus:border-[#1ce783]"
+            />
+          </div>
+          <div className="md:col-span-3 flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void saveGlobalOverride(false)}
+              disabled={isSavingGlobalOv}
+              className="flex-1 px-3 py-2 rounded-lg bg-[#1ce783] hover:bg-[#19d377] text-[#04120b] text-xs font-bold cursor-pointer disabled:opacity-50"
+            >
+              {isSavingGlobalOv ? 'Inahifadhi...' : 'Hifadhi Token'}
+            </button>
+            <button
+              type="button"
+              onClick={() => void saveGlobalOverride(true)}
+              disabled={isSavingGlobalOv}
+              className="px-3 py-2 rounded-lg bg-white/[0.07] hover:bg-white/[0.13] border border-white/[0.08] text-slate-300 text-xs font-semibold cursor-pointer"
+            >
+              Futa
+            </button>
+          </div>
+        </div>
+
+        {/* Per-Channel Managed Override Grid */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+          {ovChannels.map((ch) => {
+            const isEditing = editingChannelId === ch.id;
+            const hasOverride = Boolean(ch.override?.streamUrl || ch.override?.clearKeys || typeof ch.override?.preferProxy === 'boolean');
+            return (
+              <div
+                key={ch.id}
+                className={`p-3.5 rounded-lg border transition ${
+                  hasOverride
+                    ? 'bg-[#0e1918] border-[#1ce783]/35'
+                    : 'bg-[#0b0e14] border-white/[0.06]'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-bold text-white truncate">{ch.name}</span>
+                      {hasOverride && (
+                        <span className="px-1.5 py-0.5 rounded bg-[#1ce783]/15 text-[#1ce783] text-[10px] font-bold">
+                          Custom Link
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-[11px] font-mono text-slate-400 truncate mt-0.5">
+                      {ch.override?.streamUrl || ch.defaultStreamUrl}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => (isEditing ? setEditingChannelId(null) : openChannelOverrideEditor(ch))}
+                    className="px-2.5 py-1.5 rounded-md bg-white/[0.07] hover:bg-white/[0.14] text-xs font-semibold text-white shrink-0 cursor-pointer"
+                  >
+                    {isEditing ? 'Funga' : 'Badili Link'}
+                  </button>
+                </div>
+
+                {isEditing && (
+                  <div className="mt-3 pt-3 border-t border-white/[0.08] space-y-2.5">
+                    <div className="space-y-1">
+                      <label className="text-[11px] text-slate-300">Stream URL Mpya (.mpd / .m3u8):</label>
+                      <input
+                        type="text"
+                        value={editStreamUrl}
+                        onChange={(e) => setEditStreamUrl(e.target.value)}
+                        placeholder={ch.defaultStreamUrl}
+                        className="w-full px-2.5 py-1.5 rounded bg-[#141923] border border-white/[0.12] text-xs font-mono text-white focus:outline-none focus:border-[#1ce783]"
+                      />
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <div className="space-y-1">
+                        <label className="text-[11px] text-slate-300">Format:</label>
+                        <select
+                          value={editFormat}
+                          onChange={(e) => setEditFormat(e.target.value as 'dash' | 'hls' | 'mp4')}
+                          className="w-full px-2.5 py-1.5 rounded bg-[#141923] border border-white/[0.12] text-xs text-white"
+                        >
+                          <option value="dash">DASH (.mpd)</option>
+                          <option value="hls">HLS (.m3u8)</option>
+                          <option value="mp4">MP4</option>
+                        </select>
+                      </div>
+                      <div className="space-y-1">
+                        <label className="text-[11px] text-slate-300">ClearKey (kid:key):</label>
+                        <input
+                          type="text"
+                          value={editClearKeyPair}
+                          onChange={(e) => setEditClearKeyPair(e.target.value)}
+                          placeholder="kidhex:keyhex"
+                          className="w-full px-2.5 py-1.5 rounded bg-[#141923] border border-white/[0.12] text-xs font-mono text-white"
+                        />
+                      </div>
+                    </div>
+                    <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={editPreferProxy}
+                        onChange={(e) => setEditPreferProxy(e.target.checked)}
+                        className="rounded border-white/20"
+                      />
+                      <span>Tumia NeliTv Proxy kwanza (Prefer Proxy)</span>
+                    </label>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => void saveChannelOverride(ch.id, false)}
+                        disabled={isSavingChannelOv}
+                        className="px-3 py-1.5 rounded bg-[#1ce783] text-[#04120b] text-xs font-bold cursor-pointer disabled:opacity-50"
+                      >
+                        {isSavingChannelOv ? 'Inahifadhi...' : 'Hifadhi Mabadiliko'}
+                      </button>
+                      {hasOverride && (
+                        <button
+                          type="button"
+                          onClick={() => void saveChannelOverride(ch.id, true)}
+                          disabled={isSavingChannelOv}
+                          className="px-3 py-1.5 rounded bg-rose-500/20 border border-rose-500/30 text-rose-200 text-xs font-semibold cursor-pointer"
+                        >
+                          Rudisha Asili
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </div>
       </section>
     </div>

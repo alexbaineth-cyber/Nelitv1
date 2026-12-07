@@ -68,8 +68,8 @@ export function requireChannelAuth(req: Request, res: Response, next: NextFuncti
     return res.status(403).json({
       success: false,
       error: 'Access denied. Raw streams are not accessible outside NeliTv Player & API.',
-      contentApi: 'https://nelitv.online/api/v1/content',
-      playerApi: 'https://nelitv.online/api/v1/player/azam-sports-1-hd'
+      contentApi: 'https://your-max-tv-tanzania-live-tv-sports.ai.studio/api/v1/content',
+      playerApi: 'https://your-max-tv-tanzania-live-tv-sports.ai.studio/api/v1/player/azam-sports-1-hd'
     });
   }
 
@@ -109,7 +109,8 @@ export function requireChannelAuth(req: Request, res: Response, next: NextFuncti
     !isAuthenticated &&
     clientHeader === 'nelitv-web' &&
     (secFetchSite === 'same-origin' ||
-      referer.includes('nelitv.online') ||
+      referer.includes('your-max-tv-tanzania-live-tv-sports.ai.studio') ||
+      referer.includes('.ai.studio') ||
       referer.includes('.run.app') ||
       referer.includes('localhost'))
   ) {
@@ -123,8 +124,8 @@ export function requireChannelAuth(req: Request, res: Response, next: NextFuncti
   return res.status(403).json({
     success: false,
     error: 'Forbidden: Raw stream data is strictly restricted to NeliTv internal player. Use Content API & Player API.',
-    contentApi: 'https://nelitv.online/api/v1/content',
-    playerApi: 'https://nelitv.online/api/v1/player/azam-sports-1-hd',
-    portal: 'https://nelitv.online/api'
+    contentApi: 'https://your-max-tv-tanzania-live-tv-sports.ai.studio/api/v1/content',
+    playerApi: 'https://your-max-tv-tanzania-live-tv-sports.ai.studio/api/v1/player/azam-sports-1-hd',
+    portal: 'https://your-max-tv-tanzania-live-tv-sports.ai.studio/api'
   });
 }

@@ -779,12 +779,13 @@ function persistAbrBandwidthEstimate(bps: number) {
                 activeCdnHostRef.current = fresh.cdnHost || activeCdnHostRef.current;
                 targetUrl = buildPlayableStreamUrl(channel, fresh);
               }
-              const proxyUrl = `/api/proxy-stream?url=${encodeURIComponent(targetUrl)}&app=nelitv`;
+              const proxyUrl = `/api/proxy-stream?url=${encodeURIComponent(targetUrl)}&directSegments=1&app=nelitv`;
               await shakaPlayerRef.current.load(proxyUrl);
               setErrorMessage(null);
               await attemptAutoPlay();
               return true;
             } catch {
+              useSegmentProxyRef.current = false;
               return false;
             }
           };
@@ -817,7 +818,7 @@ function persistAbrBandwidthEstimate(bps: number) {
                   }
                   try {
                     player.configure({ drm: { clearKeys: updatedKeys, preferredKeySystems: ['org.w3.clearkey'] } });
-                    await player.load(useSegmentProxyRef.current ? `/api/proxy-stream?url=${encodeURIComponent(targetUrl)}&app=nelitv` : targetUrl);
+                    await player.load(useSegmentProxyRef.current ? `/api/proxy-stream?url=${encodeURIComponent(targetUrl)}&directSegments=1&app=nelitv` : targetUrl);
                     await attemptAutoPlay();
                     return;
                   } catch {}
@@ -837,23 +838,26 @@ function persistAbrBandwidthEstimate(bps: number) {
               if (isAzam && !hasTriedAlternateProvider) {
                 hasTriedAlternateProvider = true;
                 try {
+                  const prevUrl = targetUrl;
                   const altToken = await recoverAlternateCdnToken(activeProviderRef.current);
                   activeTokenRef.current = altToken.token;
                   activeCdnHostRef.current = altToken.cdnHost;
                   activeProviderRef.current = altToken.provider || activeProviderRef.current;
                   targetUrl = buildPlayableStreamUrl(channel, altToken);
-                  const reloadUrl = useSegmentProxyRef.current
-                    ? `/api/proxy-stream?url=${encodeURIComponent(targetUrl)}&app=nelitv`
-                    : targetUrl;
-                  await player.load(reloadUrl);
-                  setErrorMessage(null);
-                  await attemptAutoPlay();
-                  return;
+                  if (targetUrl !== prevUrl) {
+                    const reloadUrl = useSegmentProxyRef.current
+                      ? `/api/proxy-stream?url=${encodeURIComponent(targetUrl)}&directSegments=1&app=nelitv`
+                      : targetUrl;
+                    await player.load(reloadUrl);
+                    setErrorMessage(null);
+                    await attemptAutoPlay();
+                    return;
+                  }
                 } catch {}
               }
             }
 
-            if (shakaStreamingRetries < 2) {
+            if (httpCode !== 403 && httpCode !== 404 && shakaStreamingRetries < 2) {
               shakaStreamingRetries += 1;
               try {
                 if (player.retryStreaming()) return;
@@ -877,13 +881,15 @@ function persistAbrBandwidthEstimate(bps: number) {
               hasTriedProxyFallback = true;
               useSegmentProxyRef.current = true;
               try {
-                const proxyUrl = `/api/proxy-stream?url=${encodeURIComponent(targetUrl)}&app=nelitv`;
+                const proxyUrl = `/api/proxy-stream?url=${encodeURIComponent(targetUrl)}&directSegments=1&app=nelitv`;
                 await shakaPlayerRef.current.load(proxyUrl);
                 if (isMounted) {
                   await attemptAutoPlay();
                   return;
                 }
-              } catch {}
+              } catch {
+                useSegmentProxyRef.current = false;
+              }
             }
 
             if (isAzam && !hasTriedAlternateProvider) {

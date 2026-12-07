@@ -9,7 +9,7 @@ interface EmbedStudioPageProps {
   onNavigateToApi?: () => void;
 }
 
-const PUBLIC_BASE_URL = 'https://nelitv.online';
+const PUBLIC_BASE_URL = 'https://your-max-tv-tanzania-live-tv-sports.ai.studio';
 
 export const EmbedStudioPage: React.FC<EmbedStudioPageProps> = ({
   channels = CHANNELS_DATA,
@@ -27,7 +27,7 @@ export const EmbedStudioPage: React.FC<EmbedStudioPageProps> = ({
   const selectedChannel = channels.find(c => c.id === selectedChannelId) || channels[0];
   const channelSlug = getChannelRouteSlug(selectedChannel);
 
-  // All exported endpoints and snippets always use https://nelitv.online
+  // All exported endpoints and snippets always use https://your-max-tv-tanzania-live-tv-sports.ai.studio
   const embedUrl = `${PUBLIC_BASE_URL}/embed/${channelSlug}?autoplay=${autoplay ? '1' : '0'}`;
   const previewSrc = `/embed/${channelSlug}?autoplay=${autoplay ? '1' : '0'}`;
   const sdkScriptUrl = `${PUBLIC_BASE_URL}/api/v1/player/sdk.js`;
@@ -126,7 +126,7 @@ export const EmbedStudioPage: React.FC<EmbedStudioPageProps> = ({
                 100% Bure · Inacheza Kupitia NeliTv Player Pekee
               </span>
               <span className="text-slate-400 text-[11px]">
-                Endpoint zote zinatumia <strong>https://nelitv.online</strong>. Stream halisi hazipatikani nje ya Player hii, na hakuna malipo wala kikomo kwa watazamaji.
+                Endpoint zote zinatumia <strong>https://your-max-tv-tanzania-live-tv-sports.ai.studio</strong>. Stream halisi hazipatikani nje ya Player hii, na hakuna malipo wala kikomo kwa watazamaji.
               </span>
             </div>
           </div>
@@ -278,7 +278,7 @@ export const EmbedStudioPage: React.FC<EmbedStudioPageProps> = ({
                 <div className="flex items-center gap-2">
                   <Code className="w-4 h-4 text-cyan-400" />
                   <h3 className="text-xs font-extrabold text-white uppercase tracking-wider">
-                    HTML iFrame Code (https://nelitv.online)
+                    HTML iFrame Code (https://your-max-tv-tanzania-live-tv-sports.ai.studio)
                   </h3>
                 </div>
 

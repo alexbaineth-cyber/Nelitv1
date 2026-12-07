@@ -1,0 +1,1004 @@
+{
+  "success": true,
+  "data": [
+    {
+      "id": "afrozstream:4fdaba8d_QXphbVNwb3J0czFIRA",
+      "providerChannelId": "4fdaba8d_QXphbVNwb3J0czFIRA",
+      "provider": "afrozstream",
+      "name": "Azam Sports 1 HD",
+      "description": "Other",
+      "thumbnailUrl": "https://i.ibb.co/B29Xvb5P/azam-sport-1-01.png",
+      "category": [
+        "sport"
+      ],
+      "language": "sw",
+      "streamUrl": "",
+      "streamFormat": "dash",
+      "requiredPackages": [
+        "PAID"
+      ],
+      "isActive": true,
+      "isMaintenance": false,
+      "isAdult": false,
+      "order": 0,
+      "viewerCount": 0,
+      "totalViews": 0,
+      "searchKeywords": [
+        "Other"
+      ],
+      "showInSlider": true
+    },
+    {
+      "id": "afrozstream:edf317aa_QXphbVNwb3J0Mg",
+      "providerChannelId": "edf317aa_QXphbVNwb3J0Mg",
+      "provider": "afrozstream",
+      "name": "Azam Sport 2",
+      "description": "Other",
+      "thumbnailUrl": "https://i.ibb.co/Y7Cj3Wtj/azam-sport-2-01.png",
+      "category": [
+        "sport"
+      ],
+      "language": "sw",
+      "streamUrl": "",
+      "streamFormat": "dash",
+      "requiredPackages": [
+        "PAID"
+      ],
+      "isActive": true,
+      "isMaintenance": false,
+      "isAdult": false,
+      "order": 1,
+      "viewerCount": 0,
+      "totalViews": 0,
+      "searchKeywords": [
+        "Other"
+      ],
+      "showInSlider": true
+    },
+    {
+      "id": "afrozstream:4da51e2e_QXphbVNwb3J0Mw",
+      "providerChannelId": "4da51e2e_QXphbVNwb3J0Mw",
+      "provider": "afrozstream",
+      "name": "Azam Sport 3",
+      "description": "Other",
+      "thumbnailUrl": "https://i.ibb.co/gb3kDrQf/55zuaf1781547069.png",
+      "category": [
+        "sport"
+      ],
+      "language": "sw",
+      "streamUrl": "",
+      "streamFormat": "dash",
+      "requiredPackages": [
+        "PAID"
+      ],
+      "isActive": true,
+      "isMaintenance": false,
+      "isAdult": false,
+      "order": 2,
+      "viewerCount": 0,
+      "totalViews": 0,
+      "searchKeywords": [
+        "Other"
+      ],
+      "showInSlider": true
+    },
+    {
+      "id": "afrozstream:9baf1f9f_QXphbVNwb3J0NA",
+      "providerChannelId": "9baf1f9f_QXphbVNwb3J0NA",
+      "provider": "afrozstream",
+      "name": "Azam Sport 4",
+      "description": "Other",
+      "thumbnailUrl": "https://i.ibb.co/b5nL2ZbV/5rngu81781547024.png",
+      "category": [
+        "sport"
+      ],
+      "language": "sw",
+      "streamUrl": "",
+      "streamFormat": "dash",
+      "requiredPackages": [
+        "PAID"
+      ],
+      "isActive": true,
+      "isMaintenance": false,
+      "isAdult": false,
+      "order": 3,
+      "viewerCount": 0,
+      "totalViews": 0,
+      "searchKeywords": [
+        "Other"
+      ],
+      "showInSlider": true
+    },
+    {
+      "id": "afrozstream:b1858d4f_QXphbVNwb3J0NQ",
+      "providerChannelId": "b1858d4f_QXphbVNwb3J0NQ",
+      "provider": "afrozstream",
+      "name": "Azam Sport 5",
+      "description": "Other",
+      "thumbnailUrl": "https://i.ibb.co/7NCcdpHx/Azam-Sports-HD-Logo.webp",
+      "category": [
+        "sport"
+      ],
+      "language": "sw",
+      "streamUrl": "",
+      "streamFormat": "dash",
+      "requiredPackages": [
+        "PAID"
+      ],
+      "isActive": true,
+      "isMaintenance": false,
+      "isAdult": false,
+      "order": 4,
+      "viewerCount": 0,
+      "totalViews": 0,
+      "searchKeywords": [
+        "Other"
+      ],
+      "showInSlider": true
+    },
+    {
+      "id": "afrozstream:b31ecbbf_QXphbU9uZQ",
+      "providerChannelId": "b31ecbbf_QXphbU9uZQ",
+      "provider": "afrozstream",
+      "name": "Azam One",
+      "description": "Other",
+      "thumbnailUrl": "https://i.ibb.co/8gtr1n42/1000221072.jpg",
+      "category": [
+        "other"
+      ],
+      "language": "sw",
+      "streamUrl": "",
+      "streamFormat": "dash",
+      "requiredPackages": [
+        "PAID"
+      ],
+      "isActive": true,
+      "isMaintenance": false,
+      "isAdult": false,
+      "order": 5,
+      "viewerCount": 0,
+      "totalViews": 0,
+      "searchKeywords": [
+        "Other"
+      ],
+      "showInSlider": false
+    },
+    {
+      "id": "afrozstream:50220c4e_QXphbVR3bw",
+      "providerChannelId": "50220c4e_QXphbVR3bw",
+      "provider": "afrozstream",
+      "name": "Azam Two",
+      "description": "Other",
+      "thumbnailUrl": "https://i.ibb.co/Z6sdp2tg/1000221074.jpg",
+      "category": [
+        "other"
+      ],
+      "language": "sw",
+      "streamUrl": "",
+      "streamFormat": "dash",
+      "requiredPackages": [
+        "PAID"
+      ],
+      "isActive": true,
+      "isMaintenance": false,
+      "isAdult": false,
+      "order": 6,
+      "viewerCount": 0,
+      "totalViews": 0,
+      "searchKeywords": [
+        "Other"
+      ],
+      "showInSlider": false
+    },
+    {
+      "id": "afrozstream:3418c331_QkJDTmV3cw",
+      "providerChannelId": "3418c331_QkJDTmV3cw",
+      "provider": "afrozstream",
+      "name": "BBC News",
+      "description": "Other",
+      "thumbnailUrl": "https://i.ibb.co/Qj6dyyRk/BBC-News-2019-svg.webp",
+      "category": [
+        "news"
+      ],
+      "language": "sw",
+      "streamUrl": "",
+      "streamFormat": "dash",
+      "requiredPackages": [
+        "PAID"
+      ],
+      "isActive": true,
+      "isMaintenance": false,
+      "isAdult": false,
+      "order": 7,
+      "viewerCount": 0,
+      "totalViews": 0,
+      "searchKeywords": [
+        "Other"
+      ],
+      "showInSlider": false
+    },
+    {
+      "id": "afrozstream:639f3109_U2luZW1hWmV0dQ",
+      "providerChannelId": "639f3109_U2luZW1hWmV0dQ",
+      "provider": "afrozstream",
+      "name": "Sinema Zetu",
+      "description": "Other",
+      "thumbnailUrl": "https://i.ibb.co/GbmLBzg/sinema-zetu.jpg",
+      "category": [
+        "other"
+      ],
+      "language": "sw",
+      "streamUrl": "",
+      "streamFormat": "dash",
+      "requiredPackages": [
+        "PAID"
+      ],
+      "isActive": true,
+      "isMaintenance": false,
+      "isAdult": false,
+      "order": 8,
+      "viewerCount": 0,
+      "totalViews": 0,
+      "searchKeywords": [
+        "Other"
+      ],
+      "showInSlider": false
+    },
+    {
+      "id": "afrozstream:746e8324_WkJDVFY",
+      "providerChannelId": "746e8324_WkJDVFY",
+      "provider": "afrozstream",
+      "name": "ZBC TV",
+      "description": "Other",
+      "thumbnailUrl": "https://i.ibb.co/hx6HDK7f/zbc.jpg",
+      "category": [
+        "other"
+      ],
+      "language": "sw",
+      "streamUrl": "",
+      "streamFormat": "dash",
+      "requiredPackages": [
+        "PAID"
+      ],
+      "isActive": true,
+      "isMaintenance": false,
+      "isAdult": false,
+      "order": 9,
+      "viewerCount": 0,
+      "totalViews": 0,
+      "searchKeywords": [
+        "Other"
+      ],
+      "showInSlider": false
+    },
+    {
+      "id": "afrozstream:9a7cac9e_WkJDMg",
+      "providerChannelId": "9a7cac9e_WkJDMg",
+      "provider": "afrozstream",
+      "name": "ZBC 2",
+      "description": "Other",
+      "thumbnailUrl": "https://i.ibb.co/yc24ZJYS/zbc-2.jpg",
+      "category": [
+        "other"
+      ],
+      "language": "sw",
+      "streamUrl": "",
+      "streamFormat": "dash",
+      "requiredPackages": [
+        "PAID"
+      ],
+      "isActive": true,
+      "isMaintenance": false,
+      "isAdult": false,
+      "order": 10,
+      "viewerCount": 0,
+      "totalViews": 0,
+      "searchKeywords": [
+        "Other"
+      ],
+      "showInSlider": false
+    },
+    {
+      "id": "afrozstream:0f8c82f2_V2FzYWZpVFY",
+      "providerChannelId": "0f8c82f2_V2FzYWZpVFY",
+      "provider": "afrozstream",
+      "name": "Wasafi TV",
+      "description": "Other",
+      "thumbnailUrl": "https://i.ibb.co/W4PYYhRV/157731247083407-Y3-Jvc-Cwx-MTQ0-LDg5-NCww-LDU4-OA.png",
+      "category": [
+        "other"
+      ],
+      "language": "sw",
+      "streamUrl": "",
+      "streamFormat": "dash",
+      "requiredPackages": [
+        "PAID"
+      ],
+      "isActive": true,
+      "isMaintenance": false,
+      "isAdult": false,
+      "order": 11,
+      "viewerCount": 0,
+      "totalViews": 0,
+      "searchKeywords": [
+        "Other"
+      ],
+      "showInSlider": false
+    },
+    {
+      "id": "afrozstream:cc526b73_Q29sb3JzTWVuYQ",
+      "providerChannelId": "cc526b73_Q29sb3JzTWVuYQ",
+      "provider": "afrozstream",
+      "name": "Colors Mena",
+      "description": "Other",
+      "thumbnailUrl": "https://i.ibb.co/S4n3xvJM/images.png",
+      "category": [
+        "other"
+      ],
+      "language": "sw",
+      "streamUrl": "",
+      "streamFormat": "dash",
+      "requiredPackages": [
+        "PAID"
+      ],
+      "isActive": true,
+      "isMaintenance": false,
+      "isAdult": false,
+      "order": 12,
+      "viewerCount": 0,
+      "totalViews": 0,
+      "searchKeywords": [
+        "Other"
+      ],
+      "showInSlider": false
+    },
+    {
+      "id": "afrozstream:b89ce851_TmF0R2VvV2lsZA",
+      "providerChannelId": "b89ce851_TmF0R2VvV2lsZA",
+      "provider": "afrozstream",
+      "name": "NatGeo Wild",
+      "description": "Other",
+      "thumbnailUrl": "https://i.ibb.co/0jYN1mX7/NEO.png",
+      "category": [
+        "other"
+      ],
+      "language": "sw",
+      "streamUrl": "",
+      "streamFormat": "dash",
+      "requiredPackages": [
+        "PAID"
+      ],
+      "isActive": true,
+      "isMaintenance": false,
+      "isAdult": false,
+      "order": 13,
+      "viewerCount": 0,
+      "totalViews": 0,
+      "searchKeywords": [
+        "Other"
+      ],
+      "showInSlider": false
+    },
+    {
+      "id": "afrozstream:85070918_QWxKYXplZXJh",
+      "providerChannelId": "85070918_QWxKYXplZXJh",
+      "provider": "afrozstream",
+      "name": "Al Jazeera",
+      "description": "Other",
+      "thumbnailUrl": "https://i.ibb.co/v4Cc0s5B/ALJ.png",
+      "category": [
+        "other"
+      ],
+      "language": "sw",
+      "streamUrl": "",
+      "streamFormat": "dash",
+      "requiredPackages": [
+        "PAID"
+      ],
+      "isActive": true,
+      "isMaintenance": false,
+      "isAdult": false,
+      "order": 14,
+      "viewerCount": 0,
+      "totalViews": 0,
+      "searchKeywords": [
+        "Other"
+      ],
+      "showInSlider": false
+    },
+    {
+      "id": "afrozstream:dd210244_QkNO",
+      "providerChannelId": "dd210244_QkNO",
+      "provider": "afrozstream",
+      "name": "BCN",
+      "description": "Other",
+      "thumbnailUrl": "https://i.ibb.co/Y4W4HST3/BNC.png",
+      "category": [
+        "other"
+      ],
+      "language": "sw",
+      "streamUrl": "",
+      "streamFormat": "dash",
+      "requiredPackages": [
+        "PAID"
+      ],
+      "isActive": true,
+      "isMaintenance": false,
+      "isAdult": false,
+      "order": 15,
+      "viewerCount": 0,
+      "totalViews": 0,
+      "searchKeywords": [
+        "Other"
+      ],
+      "showInSlider": false
+    },
+    {
+      "id": "afrozstream:a8cf64f5_Rm9vZGllcw",
+      "providerChannelId": "a8cf64f5_Rm9vZGllcw",
+      "provider": "afrozstream",
+      "name": "Foodies",
+      "description": "Other",
+      "thumbnailUrl": "https://i.ibb.co/ZzkHBN7s/FOODIE.png",
+      "category": [
+        "other"
+      ],
+      "language": "sw",
+      "streamUrl": "",
+      "streamFormat": "dash",
+      "requiredPackages": [
+        "PAID"
+      ],
+      "isActive": true,
+      "isMaintenance": false,
+      "isAdult": false,
+      "order": 16,
+      "viewerCount": 0,
+      "totalViews": 0,
+      "searchKeywords": [
+        "Other"
+      ],
+      "showInSlider": false
+    },
+    {
+      "id": "afrozstream:9fecfc65_TmluYVRW",
+      "providerChannelId": "9fecfc65_TmluYVRW",
+      "provider": "afrozstream",
+      "name": "Nina TV",
+      "description": "Other",
+      "thumbnailUrl": "https://i.ibb.co/wFQpJjSt/NINANN.png",
+      "category": [
+        "other"
+      ],
+      "language": "sw",
+      "streamUrl": "",
+      "streamFormat": "dash",
+      "requiredPackages": [
+        "PAID"
+      ],
+      "isActive": true,
+      "isMaintenance": false,
+      "isAdult": false,
+      "order": 17,
+      "viewerCount": 0,
+      "totalViews": 0,
+      "searchKeywords": [
+        "Other"
+      ],
+      "showInSlider": false
+    },
+    {
+      "id": "afrozstream:cc376f6e_QWZyaWNhTmV3cw",
+      "providerChannelId": "cc376f6e_QWZyaWNhTmV3cw",
+      "provider": "afrozstream",
+      "name": "Africa News",
+      "description": "Other",
+      "thumbnailUrl": "https://i.ibb.co/1YykTqcK/AFRICA.jpg",
+      "category": [
+        "news"
+      ],
+      "language": "sw",
+      "streamUrl": "",
+      "streamFormat": "dash",
+      "requiredPackages": [
+        "PAID"
+      ],
+      "isActive": true,
+      "isMaintenance": false,
+      "isAdult": false,
+      "order": 18,
+      "viewerCount": 0,
+      "totalViews": 0,
+      "searchKeywords": [
+        "Other"
+      ],
+      "showInSlider": false
+    },
+    {
+      "id": "afrozstream:90a44de9_VVRW",
+      "providerChannelId": "90a44de9_VVRW",
+      "provider": "afrozstream",
+      "name": "UTV",
+      "description": "Other",
+      "thumbnailUrl": "https://i.ibb.co/N2nCDLwD/1000221071.png",
+      "category": [
+        "other"
+      ],
+      "language": "sw",
+      "streamUrl": "",
+      "streamFormat": "dash",
+      "requiredPackages": [
+        "PAID"
+      ],
+      "isActive": true,
+      "isMaintenance": false,
+      "isAdult": false,
+      "order": 19,
+      "viewerCount": 0,
+      "totalViews": 0,
+      "searchKeywords": [
+        "Other"
+      ],
+      "showInSlider": false
+    },
+    {
+      "id": "afrozstream:938df4d9_Q3Jvd25UVg",
+      "providerChannelId": "938df4d9_Q3Jvd25UVg",
+      "provider": "afrozstream",
+      "name": "Crown TV",
+      "description": "Other",
+      "thumbnailUrl": "https://i.ibb.co/4RzwzVmF/71835.jpg",
+      "category": [
+        "other"
+      ],
+      "language": "sw",
+      "streamUrl": "",
+      "streamFormat": "dash",
+      "requiredPackages": [
+        "PAID"
+      ],
+      "isActive": true,
+      "isMaintenance": false,
+      "isAdult": false,
+      "order": 20,
+      "viewerCount": 0,
+      "totalViews": 0,
+      "searchKeywords": [
+        "Other"
+      ],
+      "showInSlider": false
+    },
+    {
+      "id": "afrozstream:a0e613ed_TXVzaWNCb3hEYW5jZQ",
+      "providerChannelId": "a0e613ed_TXVzaWNCb3hEYW5jZQ",
+      "provider": "afrozstream",
+      "name": "Music Box Dance",
+      "description": "Other",
+      "thumbnailUrl": "https://i.ibb.co/KpxJJ7hc/music-box-dance-logo.png",
+      "category": [
+        "music"
+      ],
+      "language": "sw",
+      "streamUrl": "",
+      "streamFormat": "dash",
+      "requiredPackages": [
+        "PAID"
+      ],
+      "isActive": true,
+      "isMaintenance": false,
+      "isAdult": false,
+      "order": 21,
+      "viewerCount": 0,
+      "totalViews": 0,
+      "searchKeywords": [
+        "Other"
+      ],
+      "showInSlider": false
+    },
+    {
+      "id": "afrozstream:6fd6acce_TUJDQWN0aW9u",
+      "providerChannelId": "6fd6acce_TUJDQWN0aW9u",
+      "provider": "afrozstream",
+      "name": "MBC Action",
+      "description": "Other",
+      "thumbnailUrl": "https://i.ibb.co/Nw7yNZR/MMMMM.jpg",
+      "category": [
+        "other"
+      ],
+      "language": "sw",
+      "streamUrl": "",
+      "streamFormat": "dash",
+      "requiredPackages": [
+        "PAID"
+      ],
+      "isActive": true,
+      "isMaintenance": false,
+      "isAdult": false,
+      "order": 22,
+      "viewerCount": 0,
+      "totalViews": 0,
+      "searchKeywords": [
+        "Other"
+      ],
+      "showInSlider": false
+    },
+    {
+      "id": "afrozstream:99d3c1c0_Q0dUTg",
+      "providerChannelId": "99d3c1c0_Q0dUTg",
+      "provider": "afrozstream",
+      "name": "CGTN",
+      "description": "Other",
+      "thumbnailUrl": "https://i.ibb.co/wjtqQs6/CCCTN.png",
+      "category": [
+        "other"
+      ],
+      "language": "sw",
+      "streamUrl": "",
+      "streamFormat": "dash",
+      "requiredPackages": [
+        "PAID"
+      ],
+      "isActive": true,
+      "isMaintenance": false,
+      "isAdult": false,
+      "order": 23,
+      "viewerCount": 0,
+      "totalViews": 0,
+      "searchKeywords": [
+        "Other"
+      ],
+      "showInSlider": false
+    },
+    {
+      "id": "afrozstream:5ca72816_QXJpc2VhbmRTaGluZQ",
+      "providerChannelId": "5ca72816_QXJpc2VhbmRTaGluZQ",
+      "provider": "afrozstream",
+      "name": "Arise and Shine",
+      "description": "Other",
+      "thumbnailUrl": "https://i.ibb.co/4nzTKPVq/ARISE.jpg",
+      "category": [
+        "other"
+      ],
+      "language": "sw",
+      "streamUrl": "",
+      "streamFormat": "dash",
+      "requiredPackages": [
+        "PAID"
+      ],
+      "isActive": true,
+      "isMaintenance": false,
+      "isAdult": false,
+      "order": 24,
+      "viewerCount": 0,
+      "totalViews": 0,
+      "searchKeywords": [
+        "Other"
+      ],
+      "showInSlider": false
+    },
+    {
+      "id": "afrozstream:00b36da5_Q2JlZWJpZXM",
+      "providerChannelId": "00b36da5_Q2JlZWJpZXM",
+      "provider": "afrozstream",
+      "name": "Cbeebies",
+      "description": "Other",
+      "thumbnailUrl": "https://i.ibb.co/B214TJ4w/1746270173104-Cbeebies-poster-Image.webp",
+      "category": [
+        "other"
+      ],
+      "language": "sw",
+      "streamUrl": "",
+      "streamFormat": "dash",
+      "requiredPackages": [
+        "PAID"
+      ],
+      "isActive": true,
+      "isMaintenance": false,
+      "isAdult": false,
+      "order": 25,
+      "viewerCount": 0,
+      "totalViews": 0,
+      "searchKeywords": [
+        "Other"
+      ],
+      "showInSlider": false
+    },
+    {
+      "id": "afrozstream:bc1b2097_Rml4Rm94aQ",
+      "providerChannelId": "bc1b2097_Rml4Rm94aQ",
+      "provider": "afrozstream",
+      "name": "Fix & Foxi",
+      "description": "Other",
+      "thumbnailUrl": "https://i.ibb.co/VYF5X47n/1746280324580-Fix-Fox-poster-Image.webp",
+      "category": [
+        "other"
+      ],
+      "language": "sw",
+      "streamUrl": "",
+      "streamFormat": "dash",
+      "requiredPackages": [
+        "PAID"
+      ],
+      "isActive": true,
+      "isMaintenance": false,
+      "isAdult": false,
+      "order": 26,
+      "viewerCount": 0,
+      "totalViews": 0,
+      "searchKeywords": [
+        "Other"
+      ],
+      "showInSlider": false
+    },
+    {
+      "id": "afrozstream:8a9fc62a_TUJDMw",
+      "providerChannelId": "8a9fc62a_TUJDMw",
+      "provider": "afrozstream",
+      "name": "MBC 3",
+      "description": "Other",
+      "thumbnailUrl": "https://i.ibb.co/Gf1hPCPX/1775810219970-MBC3-Poster-Image.webp",
+      "category": [
+        "other"
+      ],
+      "language": "sw",
+      "streamUrl": "",
+      "streamFormat": "dash",
+      "requiredPackages": [
+        "PAID"
+      ],
+      "isActive": true,
+      "isMaintenance": false,
+      "isAdult": false,
+      "order": 27,
+      "viewerCount": 0,
+      "totalViews": 0,
+      "searchKeywords": [
+        "Other"
+      ],
+      "showInSlider": false
+    },
+    {
+      "id": "afrozstream:583eb458_TlRWS2VueWE",
+      "providerChannelId": "583eb458_TlRWS2VueWE",
+      "provider": "afrozstream",
+      "name": "NTV Kenya",
+      "description": "Other",
+      "thumbnailUrl": "https://i.ibb.co/8v6z7sy/1776930807562-NTV-Poster-Image.webp",
+      "category": [
+        "other"
+      ],
+      "language": "sw",
+      "streamUrl": "",
+      "streamFormat": "dash",
+      "requiredPackages": [
+        "PAID"
+      ],
+      "isActive": true,
+      "isMaintenance": false,
+      "isAdult": false,
+      "order": 28,
+      "viewerCount": 0,
+      "totalViews": 0,
+      "searchKeywords": [
+        "Other"
+      ],
+      "showInSlider": false
+    },
+    {
+      "id": "afrozstream:4f71a650_S0lYTW92aWVz",
+      "providerChannelId": "4f71a650_S0lYTW92aWVz",
+      "provider": "afrozstream",
+      "name": "KIX Movies",
+      "description": "Other",
+      "thumbnailUrl": "https://i.ibb.co/Y4YTfZ3q/1745861711450-KIXMovies-poster-Image.webp",
+      "category": [
+        "movies"
+      ],
+      "language": "sw",
+      "streamUrl": "",
+      "streamFormat": "dash",
+      "requiredPackages": [
+        "PAID"
+      ],
+      "isActive": true,
+      "isMaintenance": false,
+      "isAdult": false,
+      "order": 29,
+      "viewerCount": 0,
+      "totalViews": 0,
+      "searchKeywords": [
+        "Other"
+      ],
+      "showInSlider": false
+    },
+    {
+      "id": "afrozstream:64236740_TVVUVg",
+      "providerChannelId": "64236740_TVVUVg",
+      "provider": "afrozstream",
+      "name": "MU TV",
+      "description": "Other",
+      "thumbnailUrl": "https://i.ibb.co/zTVXqw4D/1773218619758-MUTV-Poster-Image.webp",
+      "category": [
+        "other"
+      ],
+      "language": "sw",
+      "streamUrl": "",
+      "streamFormat": "dash",
+      "requiredPackages": [
+        "PAID"
+      ],
+      "isActive": true,
+      "isMaintenance": false,
+      "isAdult": false,
+      "order": 30,
+      "viewerCount": 0,
+      "totalViews": 0,
+      "searchKeywords": [
+        "Other"
+      ],
+      "showInSlider": false
+    },
+    {
+      "id": "afrozstream:0127797d_VFY0Nw",
+      "providerChannelId": "0127797d_VFY0Nw",
+      "provider": "afrozstream",
+      "name": "TV47",
+      "description": "Other",
+      "thumbnailUrl": "https://i.ibb.co/5xgk5x5n/1776930080045-TV47-Poster-Image.webp",
+      "category": [
+        "other"
+      ],
+      "language": "sw",
+      "streamUrl": "",
+      "streamFormat": "dash",
+      "requiredPackages": [
+        "PAID"
+      ],
+      "isActive": true,
+      "isMaintenance": false,
+      "isAdult": false,
+      "order": 31,
+      "viewerCount": 0,
+      "totalViews": 0,
+      "searchKeywords": [
+        "Other"
+      ],
+      "showInSlider": false
+    },
+    {
+      "id": "afrozstream:dff58aaf_TEZDVFY",
+      "providerChannelId": "dff58aaf_TEZDVFY",
+      "provider": "afrozstream",
+      "name": "LFC TV",
+      "description": "Other",
+      "thumbnailUrl": "https://i.ibb.co/vvmcRCkn/1789664005894-LFCTV-Poster-Image1.webp",
+      "category": [
+        "other"
+      ],
+      "language": "sw",
+      "streamUrl": "",
+      "streamFormat": "dash",
+      "requiredPackages": [
+        "PAID"
+      ],
+      "isActive": true,
+      "isMaintenance": false,
+      "isAdult": false,
+      "order": 32,
+      "viewerCount": 0,
+      "totalViews": 0,
+      "searchKeywords": [
+        "Other"
+      ],
+      "showInSlider": false
+    },
+    {
+      "id": "afrozstream:b440645f_TUJDMg",
+      "providerChannelId": "b440645f_TUJDMg",
+      "provider": "afrozstream",
+      "name": "MBC 2",
+      "description": "Other",
+      "thumbnailUrl": "https://i.ibb.co/prfQZtCj/1790399834779-MBC2-Poster-Image.webp",
+      "category": [
+        "other"
+      ],
+      "language": "sw",
+      "streamUrl": "",
+      "streamFormat": "dash",
+      "requiredPackages": [
+        "PAID"
+      ],
+      "isActive": true,
+      "isMaintenance": false,
+      "isAdult": false,
+      "order": 33,
+      "viewerCount": 0,
+      "totalViews": 0,
+      "searchKeywords": [
+        "Other"
+      ],
+      "showInSlider": false
+    },
+    {
+      "id": "afrozstream:69ea89c8_TUJDNA",
+      "providerChannelId": "69ea89c8_TUJDNA",
+      "provider": "afrozstream",
+      "name": "MBC 4",
+      "description": "Other",
+      "thumbnailUrl": "https://i.ibb.co/t7NcdmV/1775810906480-MBC4-Poster-Image.webp",
+      "category": [
+        "other"
+      ],
+      "language": "sw",
+      "streamUrl": "",
+      "streamFormat": "dash",
+      "requiredPackages": [
+        "PAID"
+      ],
+      "isActive": true,
+      "isMaintenance": false,
+      "isAdult": false,
+      "order": 34,
+      "viewerCount": 0,
+      "totalViews": 0,
+      "searchKeywords": [
+        "Other"
+      ],
+      "showInSlider": false
+    },
+    {
+      "id": "afrozstream:004f0396_VFYzU3BvcnRz",
+      "providerChannelId": "004f0396_VFYzU3BvcnRz",
+      "provider": "afrozstream",
+      "name": "TV3 Sports",
+      "description": "Other",
+      "thumbnailUrl": "https://i.ibb.co/d0PDk5nK/TV3.webp",
+      "category": [
+        "sport"
+      ],
+      "language": "sw",
+      "streamUrl": "",
+      "streamFormat": "dash",
+      "requiredPackages": [
+        "PAID"
+      ],
+      "isActive": true,
+      "isMaintenance": false,
+      "isAdult": false,
+      "order": 35,
+      "viewerCount": 0,
+      "totalViews": 0,
+      "searchKeywords": [
+        "Other"
+      ],
+      "showInSlider": false
+    },
+    {
+      "id": "afrozstream:f1924fb8_WkJD",
+      "providerChannelId": "f1924fb8_WkJD",
+      "provider": "afrozstream",
+      "name": "ZBC",
+      "description": "Other",
+      "thumbnailUrl": "/logo.png",
+      "category": [
+        "other"
+      ],
+      "language": "sw",
+      "streamUrl": "",
+      "streamFormat": "dash",
+      "requiredPackages": [
+        "PAID"
+      ],
+      "isActive": true,
+      "isMaintenance": false,
+      "isAdult": false,
+      "order": 36,
+      "viewerCount": 0,
+      "totalViews": 0,
+      "searchKeywords": [
+        "Other"
+      ],
+      "showInSlider": false
+    }
+  ]
+}

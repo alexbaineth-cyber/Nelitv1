@@ -205,6 +205,32 @@ export const CHANNELS_DATA: Channel[] = [
     bandwidthSaverSupported: true
   },
   {
+    id: "azam-sports-5-hd",
+    name: "Azam Sports 5 HD",
+    description: "Mechi za moja kwa moja za kimataifa, riadha, na michezo mchanganyiko",
+    streamUrl: makeAzamUrl("AzamSport5"),
+    tokenizedUrl: makeAzamUrl("AzamSport5"),
+    streamFormat: "dash",
+    thumbnailUrl: "https://i.ibb.co/SwtFQNsh/1000221063.jpg",
+    category: ["sport", "entertainment", "tanzania"],
+    language: "sw",
+    isActive: true,
+    isMaintenance: false,
+    isAdult: false,
+    order: 4.5,
+    viewerCount: 540,
+    totalViews: 14200,
+    requiredPackages: [],
+    encryptionType: "clearkey",
+    clearKeys: {
+      "fbcac74e355b3b5d9b6cbc56c7597dbf": "5f980e872b378d88b46f656a806205c3"
+    },
+    isAzam: true,
+    currentProgram: "Live International Sports Arena",
+    nextProgram: "Highlights & Match Analysis",
+    bandwidthSaverSupported: true
+  },
+  {
     id: "c405ae74-c4c5-4842-9f26-130ce380b307",
     name: "Azam One",
     description: "Tamthilia pendwa za Kitanzania, vipindi vya kijamii, muziki na burudani",

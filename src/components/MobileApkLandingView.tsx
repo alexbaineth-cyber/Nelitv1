@@ -239,7 +239,7 @@ export const MobileApkLandingView: React.FC<MobileApkLandingViewProps> = ({
             </div>
             <div>
               <span className="text-neutral-500 block">Ukurasa Rasmi:</span>
-              <span className="font-mono text-neutral-200">nelitv.online/download</span>
+              <span className="font-mono text-neutral-200">your-max-tv-tanzania-live-tv-sports.ai.studio/download</span>
             </div>
             <div>
               <span className="text-neutral-500 block">Ukurasa wa APKPure:</span>
@@ -254,7 +254,7 @@ export const MobileApkLandingView: React.FC<MobileApkLandingViewProps> = ({
             </div>
           </div>
           <p className="text-[11px] text-neutral-400 leading-relaxed pt-1 border-t border-neutral-800/80">
-            Kuepuka app feki unapoulizia au kutafuta <strong>NeliTv App</strong> au <strong>NeliTv APK</strong> mtandaoni, pakua pekee kupitia ukurasa huu rasmi (<strong>nelitv.online/download</strong>), <strong>APKPure (nelitv.apk.com)</strong>, au{' '}
+            Kuepuka app feki unapoulizia au kutafuta <strong>NeliTv App</strong> au <strong>NeliTv APK</strong> mtandaoni, pakua pekee kupitia ukurasa huu rasmi (<strong>your-max-tv-tanzania-live-tv-sports.ai.studio/download</strong>), <strong>APKPure (nelitv.apk.com)</strong>, au{' '}
             <a
               href={GITHUB_RELEASES_URL}
               target="_blank"

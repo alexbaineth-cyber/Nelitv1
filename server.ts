@@ -32,8 +32,18 @@ import {
   getCommandSamplesByCategory,
   getCustomTrainedRules
 } from './src/server/neliCommandCatalog.ts';
+import {
+  getChannelMatchAliases,
+  getManagedOverridesState,
+  isCustomOverrideHostAllowed,
+  isManagedAzamChannel,
+  updateGlobalManagedOverride,
+  upsertChannelManagedOverride
+} from './src/server/managedOverrides.ts';
 
-const PUBLIC_SITE_URL = (process.env.NELITV_PUBLIC_URL || 'https://nelitv.online').replace(/\/+$/, '');
+const PUBLIC_SITE_URL = (
+  process.env.NELITV_PUBLIC_URL || 'https://your-max-tv-tanzania-live-tv-sports.ai.studio'
+).replace(/\/+$/, '');
 
 dotenv.config();
 
@@ -736,17 +746,19 @@ async function fetchFromStreamzoneCandidate(endpoint: string, nowSec: number): P
     if (!resp.ok) return null;
     const data = await resp.json();
     const source = String(data?.source || '');
-    if (source === 'db-fallback' || source === 'unavailable') {
+    if (source === 'unavailable') {
       return null;
     }
 
     const rawToken = typeof data?.token === 'string' ? data.token.trim().replace(/^(?:tok_)+/, '') : '';
     const outerExp = typeof data?.exp === 'number' ? data.exp : (data?.exp ? Number(data.exp) : 0);
     const jwtExp = decodeJwtExpSeconds(rawToken);
-    if (outerExp === 0 || (jwtExp !== null && jwtExp <= nowSec + 60)) {
-      return null;
-    }
-    const effectiveExp = jwtExp || (Number.isFinite(outerExp) && outerExp > 0 ? outerExp : 0);
+    const effectiveExp =
+      jwtExp && jwtExp > nowSec + 60
+        ? jwtExp
+        : Number.isFinite(outerExp) && outerExp > nowSec + 60
+        ? outerExp
+        : 0;
     if (rawToken.length > 20 && effectiveExp > nowSec + 60) {
       const cdnHost = (typeof data?.cdnHost === 'string' && data.cdnHost.trim())
         ? data.cdnHost.trim().replace(/\/+$/, '')
@@ -823,7 +835,33 @@ function triggerBackgroundTokenRefresh(cleanExclude = ''): Promise<CdnTokenRecor
 
 const FORCE_REFRESH_COOLDOWN_MS = 15 * 1000;
 
+function applyGlobalTokenOverride(base: CdnTokenRecord): CdnTokenRecord {
+  const ov = getManagedOverridesState();
+  if (!ov.globalCdnHost && !ov.globalToken) {
+    return base;
+  }
+  const effectiveHost = ov.globalCdnHost || base.cdnHost;
+  const effectiveToken = ov.globalToken || base.token;
+  const jwtExp = effectiveToken.includes('.') ? decodeJwtExpSeconds(effectiveToken) : null;
+  const effectiveExp =
+    jwtExp && jwtExp > Math.floor(Date.now() / 1000)
+      ? jwtExp
+      : PERMANENT_EXP_UNIX;
+  return {
+    token: effectiveToken,
+    cdnHost: effectiveHost,
+    exp: effectiveExp,
+    source: 'admin-override',
+    upstreamProvider: effectiveHost.includes('azamtvltd') ? 'aztv-override' : 'custom-override'
+  };
+}
+
 async function getOrFetchCdnToken(force = false, excludeProvider = ''): Promise<CdnTokenRecord> {
+  const ov = getManagedOverridesState();
+  if (!excludeProvider && (ov.globalCdnHost || ov.globalToken) && !force) {
+    return applyGlobalTokenOverride(cachedCdnToken);
+  }
+
   const now = Date.now();
   const nowSec = Math.floor(now / 1000);
   const cleanExclude = String(excludeProvider || '').trim();
@@ -835,24 +873,25 @@ async function getOrFetchCdnToken(force = false, excludeProvider = ''): Promise<
 
   // Prevent stampeding upstream when hundreds of APK users click channels concurrently
   if (!cleanExclude && currentValid && sinceLastFetch < FORCE_REFRESH_COOLDOWN_MS) {
-    return cachedCdnToken;
+    return applyGlobalTokenOverride(cachedCdnToken);
   }
 
   if (!force && !cleanExclude && currentValid) {
     if (isStale) {
       void triggerBackgroundTokenRefresh('');
     }
-    return cachedCdnToken;
+    return applyGlobalTokenOverride(cachedCdnToken);
   }
 
   if (force || cleanExclude || !currentValid) {
     if (cleanExclude) {
       return await fetchFreshCdnTokenUpstream(cleanExclude);
     }
-    return await triggerBackgroundTokenRefresh('');
+    const fresh = await triggerBackgroundTokenRefresh('');
+    return applyGlobalTokenOverride(fresh);
   }
 
-  return cachedCdnToken;
+  return applyGlobalTokenOverride(cachedCdnToken);
 }
 
 function getSerializedExp(tokenData: CdnTokenRecord): number {
@@ -1189,6 +1228,12 @@ function buildLiveAzamChannelForApp(
 ) {
   const slug = getChannelRouteSlug(ch);
   const host = tokenData.cdnHost.replace(/\/+$/, '');
+  const ov = getManagedOverridesState().channelOverrides[ch.id];
+  const hasServerOverride = Boolean(ov && (ov.streamUrl || ov.clearKeys || typeof ov.preferProxy === 'boolean' || ov.streamFormat));
+  const effectiveFormat = ov?.streamFormat || ch.streamFormat;
+  const effectiveClearKeys = ov?.clearKeys || ch.clearKeys;
+  const effectiveEncryption: 'clearkey' | 'none' = effectiveClearKeys && Object.keys(effectiveClearKeys).length > 0 ? 'clearkey' : ch.encryptionType;
+
   const isAzam = Boolean(
     ch.isAzam ||
     ch.streamUrl.includes('azamtvltd.co.tz') ||
@@ -1196,27 +1241,86 @@ function buildLiveAzamChannelForApp(
   );
 
   const healthRec = channelHealthGuardian.getRecord(ch.id);
-  const isOnline = healthRec ? healthRec.online : ch.isActive !== false;
-  const preferProxy = healthRec ? healthRec.needsProxy : false;
+  const isOnline =
+    typeof ov?.isActive === 'boolean'
+      ? ov.isActive
+      : ov?.streamUrl
+      ? true
+      : healthRec
+      ? healthRec.online
+      : ch.isActive !== false;
+  const preferProxy =
+    typeof ov?.preferProxy === 'boolean'
+      ? ov.preferProxy
+      : healthRec
+      ? healthRec.needsProxy
+      : Boolean(ch.preferProxy);
   const latencyMs = healthRec ? healthRec.latencyMs : null;
+
+  // If an admin set a custom override URL for this channel, prioritize it cleanly
+  if (ov?.streamUrl) {
+    let resolvedOverrideUrl = ov.streamUrl;
+    if (
+      (resolvedOverrideUrl.includes('azamtvltd') || resolvedOverrideUrl.includes('cdn77.org')) &&
+      host.includes('azamtvltd') &&
+      tokenData.token.includes('.') &&
+      !resolvedOverrideUrl.includes('/tok_')
+    ) {
+      try {
+        const u = new URL(resolvedOverrideUrl);
+        resolvedOverrideUrl = `${u.origin}/tok_${tokenData.token}${u.pathname}${u.search}`;
+      } catch {}
+    }
+
+    const proxyStreamUrl = `${PUBLIC_SITE_URL}/api/proxy-stream?url=${encodeURIComponent(resolvedOverrideUrl)}&pt=${encodeURIComponent(proxyTicket)}&directSegments=1`;
+    return {
+      ...ch,
+      slug,
+      streamFormat: effectiveFormat,
+      streamUrl: resolvedOverrideUrl,
+      tokenizedUrl: resolvedOverrideUrl,
+      encryptionType: effectiveEncryption,
+      clearKeys: effectiveClearKeys,
+      isOnline,
+      preferProxy,
+      hasServerOverride: true,
+      latencyMs,
+      drmScheme: effectiveClearKeys && Object.keys(effectiveClearKeys).length > 0 ? 'clearkey' : 'none',
+      drmInfo:
+        effectiveClearKeys && Object.keys(effectiveClearKeys).length > 0
+          ? {
+              scheme: 'clearkey',
+              preferredKeySystem: 'org.w3.clearkey',
+              schemeUuid: 'e2719d58-a985-b3c9-781a-b030af78d30e',
+              keys: effectiveClearKeys
+            }
+          : null,
+      proxyStreamUrl
+    };
+  }
 
   if (!isAzam) {
     const proxyStreamUrl = `${PUBLIC_SITE_URL}/api/proxy-stream?url=${encodeURIComponent(ch.streamUrl)}&pt=${encodeURIComponent(proxyTicket)}`;
     return {
       ...ch,
       slug,
+      streamFormat: effectiveFormat,
+      encryptionType: effectiveEncryption,
+      clearKeys: effectiveClearKeys,
       isOnline,
       preferProxy,
+      hasServerOverride,
       latencyMs,
-      drmScheme: ch.clearKeys ? 'clearkey' : 'none',
-      drmInfo: ch.clearKeys
-        ? {
-            scheme: 'clearkey',
-            preferredKeySystem: 'org.w3.clearkey',
-            schemeUuid: 'e2719d58-a985-b3c9-781a-b030af78d30e',
-            keys: ch.clearKeys
-          }
-        : null,
+      drmScheme: effectiveClearKeys && Object.keys(effectiveClearKeys).length > 0 ? 'clearkey' : 'none',
+      drmInfo:
+        effectiveClearKeys && Object.keys(effectiveClearKeys).length > 0
+          ? {
+              scheme: 'clearkey',
+              preferredKeySystem: 'org.w3.clearkey',
+              schemeUuid: 'e2719d58-a985-b3c9-781a-b030af78d30e',
+              keys: effectiveClearKeys
+            }
+          : null,
       proxyStreamUrl
     };
   }
@@ -1236,22 +1340,27 @@ function buildLiveAzamChannelForApp(
   return {
     ...ch,
     slug,
+    streamFormat: effectiveFormat,
+    encryptionType: effectiveEncryption,
+    clearKeys: effectiveClearKeys,
     isOnline,
-    preferProxy: false,
+    preferProxy: typeof ov?.preferProxy === 'boolean' ? ov.preferProxy : false,
+    hasServerOverride,
     latencyMs,
     streamUrl: freshUrl,
     tokenizedUrl: freshUrl,
-    drmScheme: ch.clearKeys ? 'clearkey' : 'none',
-    drmInfo: ch.clearKeys
-      ? {
-          scheme: 'clearkey',
-          preferredKeySystem: 'org.w3.clearkey',
-          schemeUuid: 'e2719d58-a985-b3c9-781a-b030af78d30e',
-          keys: ch.clearKeys
-        }
-      : null,
+    drmScheme: effectiveClearKeys && Object.keys(effectiveClearKeys).length > 0 ? 'clearkey' : 'none',
+    drmInfo:
+      effectiveClearKeys && Object.keys(effectiveClearKeys).length > 0
+        ? {
+            scheme: 'clearkey',
+            preferredKeySystem: 'org.w3.clearkey',
+            schemeUuid: 'e2719d58-a985-b3c9-781a-b030af78d30e',
+            keys: effectiveClearKeys
+          }
+        : null,
     codecProfile: 'avc1+mp4a',
-    proxyStreamUrl: `${PUBLIC_SITE_URL}/api/proxy-stream?url=${encodeURIComponent(freshUrl)}&pt=${encodeURIComponent(proxyTicket)}`
+    proxyStreamUrl: `${PUBLIC_SITE_URL}/api/proxy-stream?url=${encodeURIComponent(freshUrl)}&pt=${encodeURIComponent(proxyTicket)}&directSegments=1`
   };
 }
 
@@ -1270,7 +1379,8 @@ function getMemoizedLiveChannels(tokenData: CdnTokenRecord, includeOffline = fal
   const exposedExp = getSerializedExp(tokenData);
   const isPermanent = tokenData.cdnHost.includes('cdn77.org');
   const healthSnap = channelHealthGuardian.getSnapshot();
-  const key = `${tokenData.token}|${tokenData.cdnHost}|${exposedExp}|${includeOffline ? 'all' : 'live'}|${healthSnap.onlineCount}`;
+  const overridesState = getManagedOverridesState();
+  const key = `${tokenData.token}|${tokenData.cdnHost}|${exposedExp}|${includeOffline ? 'all' : 'live'}|${healthSnap.onlineCount}|ov:${overridesState.version}`;
   if (
     cachedLiveChannelsMemo &&
     cachedLiveChannelsMemo.key === key &&
@@ -1745,6 +1855,7 @@ app.get(['/baynithalex/api', '/baynithalex/api/'], async (req: Request, res: Res
       cdnToken: `${PUBLIC_SITE_URL}/baynithalex/api/cdn-token`,
       channels: `${PUBLIC_SITE_URL}/baynithalex/api/channels`,
       appSync: `${PUBLIC_SITE_URL}/baynithalex/api/app`,
+      azamResolver: `${PUBLIC_SITE_URL}/baynithalex/api/azam-resolver`,
       proxyStream: `${PUBLIC_SITE_URL}/api/proxy-stream`,
       apiIndex: `${PUBLIC_SITE_URL}/api/v1`,
       contentApi: `${PUBLIC_SITE_URL}/api/v1/content`,
@@ -1784,6 +1895,263 @@ app.get(['/baynithalex/api/app', '/baynithalex/api/bootstrap'], async (req: Requ
     force ? 'no-store, max-age=0' : 'public, max-age=30, s-maxage=300, stale-while-revalidate=900'
   );
   res.send(appJson);
+});
+
+// 1.1a Dedicated Azam TV Managed Resolver for Hardcoded Native Apps (app.nelitv.com)
+// Leaves all other non-Azam auto-playing channels untouched inside the native app!
+app.get(['/baynithalex/api/azam-resolver', '/api/v1/apps/nelitv/azam-resolver'], async (req: Request, res: Response) => {
+  const force = req.query.refresh === 'true' || req.query.fresh === '1';
+  const tokenData = await getOrFetchCdnToken(force);
+  const { liveChannels } = getMemoizedLiveChannels(tokenData, true);
+  const overridesState = getManagedOverridesState();
+  const proxyTicket = signClientToken({ scope: 'player-proxy', client: 'nelitv-app' }, 12 * 3600);
+
+  const managed = CHANNELS_DATA.filter((ch) => isManagedAzamChannel(ch)).map((rawCh) => {
+    const built = liveChannels.find((c) => c.id === rawCh.id) || buildLiveAzamChannelForApp(rawCh, tokenData, proxyTicket);
+    const aliases = getChannelMatchAliases(rawCh);
+    const directUrl = built.tokenizedUrl || built.streamUrl;
+    const proxyFallbackUrl = `${PUBLIC_SITE_URL}/api/proxy-stream?url=${encodeURIComponent(directUrl)}&pt=${encodeURIComponent(proxyTicket)}&directSegments=1`;
+
+    return {
+      id: built.id,
+      slug: built.slug,
+      name: built.name,
+      aliases,
+      managedByServer: true,
+      streamFormat: built.streamFormat,
+      directUrl,
+      streamUrl: directUrl,
+      tokenizedUrl: directUrl,
+      proxyStreamUrl: built.proxyStreamUrl || proxyFallbackUrl,
+      proxyFallbackUrl,
+      preferProxy: Boolean(built.preferProxy),
+      hasServerOverride: Boolean((built as any).hasServerOverride),
+      drmScheme: built.drmScheme,
+      clearKeys: built.clearKeys || null,
+      drmInfo: built.drmInfo || null,
+      isOnline: built.isOnline !== false,
+      currentProgram: built.currentProgram || null,
+      nextProgram: built.nextProgram || null
+    };
+  });
+
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.setHeader(
+    'Cache-Control',
+    force ? 'no-store, max-age=0' : 'public, max-age=20, s-maxage=120, stale-while-revalidate=300'
+  );
+
+  res.json({
+    success: true,
+    server: 'NeliTv Managed Azam Resolver',
+    mode: 'azam-only-overlay',
+    packageName: 'app.nelitv.com',
+    baseUrl: PUBLIC_SITE_URL,
+    version: overridesState.version,
+    updatedAt: overridesState.updatedAt,
+    versionHash: `${overridesState.version}:${tokenData.cdnHost}:${tokenData.token.slice(0, 16)}`,
+    token: tokenData.token,
+    cdnHost: tokenData.cdnHost,
+    exp: getSerializedExp(tokenData),
+    neverExpires: tokenData.cdnHost.includes('cdn77.org'),
+    headers: {
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
+      Referer: `${PUBLIC_SITE_URL}/`,
+      'X-Neli-Client': 'nelitv-app'
+    },
+    clearKeys: ALL_KNOWN_CLEAR_KEYS,
+    totalManagedChannels: managed.length,
+    channels: managed,
+    proxyTemplate: `${PUBLIC_SITE_URL}/api/proxy-stream?url={encodedUrl}&pt=${encodeURIComponent(proxyTicket)}&directSegments=1`,
+    timestamp: new Date().toISOString()
+  });
+});
+
+// Admin Portal Endpoints for Updating Azam Managed Links & Global Token/Host Live
+app.get('/api/portal/azam-overrides', async (req: Request, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store, max-age=0');
+  const token = extractPortalTokenFromReq(req);
+  const verified = token ? verifyClientToken(token) : null;
+  if (!verified || verified.scope !== 'nelitv-portal') {
+    return res.status(401).json({ success: false, error: 'Unauthorized portal token' });
+  }
+
+  const ovState = getManagedOverridesState();
+  const activeToken = await getOrFetchCdnToken(false);
+  const managedChannels = CHANNELS_DATA.filter((ch) => isManagedAzamChannel(ch)).map((ch) => ({
+    id: ch.id,
+    slug: getChannelRouteSlug(ch),
+    name: ch.name,
+    defaultStreamUrl: ch.streamUrl,
+    defaultFormat: ch.streamFormat,
+    defaultClearKeys: ch.clearKeys || null,
+    override: ovState.channelOverrides[ch.id] || null
+  }));
+
+  return res.json({
+    success: true,
+    state: ovState,
+    activeToken,
+    channels: managedChannels
+  });
+});
+
+app.post('/api/portal/azam-overrides/global', (req: Request, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store, max-age=0');
+  const token = extractPortalTokenFromReq(req);
+  const verified = token ? verifyClientToken(token) : null;
+  if (!verified || verified.scope !== 'nelitv-portal') {
+    return res.status(401).json({ success: false, error: 'Unauthorized portal token' });
+  }
+
+  const globalCdnHost = typeof req.body?.globalCdnHost === 'string' ? req.body.globalCdnHost : '';
+  const globalToken = typeof req.body?.globalToken === 'string' ? req.body.globalToken : '';
+  const nextState = updateGlobalManagedOverride({ globalCdnHost, globalToken });
+  cachedLiveChannelsMemo = null;
+  return res.json({ success: true, state: nextState });
+});
+
+app.post('/api/portal/azam-overrides/channel', (req: Request, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store, max-age=0');
+  const token = extractPortalTokenFromReq(req);
+  const verified = token ? verifyClientToken(token) : null;
+  if (!verified || verified.scope !== 'nelitv-portal') {
+    return res.status(401).json({ success: false, error: 'Unauthorized portal token' });
+  }
+
+  const channelId = typeof req.body?.channelId === 'string' ? req.body.channelId.trim() : '';
+  if (!channelId) {
+    return res.status(400).json({ success: false, error: 'channelId is required' });
+  }
+
+  const clear = Boolean(req.body?.clear);
+  const streamUrl = typeof req.body?.streamUrl === 'string' ? req.body.streamUrl.trim() : undefined;
+  const rawFormat = req.body?.streamFormat;
+  const streamFormat =
+    rawFormat === 'dash' || rawFormat === 'hls' || rawFormat === 'mp4' ? rawFormat : undefined;
+  const preferProxy =
+    typeof req.body?.preferProxy === 'boolean'
+      ? req.body.preferProxy
+      : req.body?.preferProxy === null
+      ? null
+      : undefined;
+
+  let clearKeys: Record<string, string> | null | undefined = undefined;
+  if (req.body?.clearKeys === null) {
+    clearKeys = null;
+  } else if (req.body?.clearKeys && typeof req.body.clearKeys === 'object') {
+    clearKeys = req.body.clearKeys;
+  }
+
+  const nextState = upsertChannelManagedOverride({
+    channelId,
+    streamUrl,
+    streamFormat,
+    clearKeys,
+    preferProxy,
+    clear
+  });
+  cachedLiveChannelsMemo = null;
+  return res.json({ success: true, state: nextState });
+});
+
+// 1.1b NeliSport (app.nelisport.com) Server-Driven Config, Sports Feed & Zero-Update Bootstrap Endpoint
+app.get(['/api/v1/apps/nelisport/config', '/baynithalex/api/nelisport'], async (req: Request, res: Response) => {
+  const force = req.query.refresh === 'true' || req.query.fresh === '1';
+  const includeOffline = req.query.includeOffline === '1' || req.query.all === '1';
+  const tokenData = await getOrFetchCdnToken(force);
+  const { liveChannels, appJson } = getMemoizedLiveChannels(tokenData, includeOffline);
+  const parsedApp = JSON.parse(appJson);
+
+  const isSportsChannel = (ch: any) =>
+    Array.isArray(ch.category) &&
+    ch.category.some((c: string) => /sport|mpira|football|soccer/i.test(String(c)));
+
+  const sportsChannels = liveChannels.filter(isSportsChannel);
+  const entertainmentChannels = liveChannels.filter((ch) => !isSportsChannel(ch));
+
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.setHeader(
+    'Cache-Control',
+    force ? 'no-store, max-age=0' : 'public, max-age=30, s-maxage=300, stale-while-revalidate=900'
+  );
+
+  res.json({
+    success: true,
+    app: {
+      name: 'NeliSport',
+      packageName: 'app.nelisport.com',
+      appIds: {
+        mobile: 'nelisport-android',
+        smartTv: 'nelisport-tv',
+        web: 'nelisport-web'
+      }
+    },
+    baseUrl: PUBLIC_SITE_URL,
+    remoteConfig: {
+      maintenanceMode: false,
+      maintenanceMessage: null,
+      minSupportedVersionCode: 1,
+      latestVersionCode: 1,
+      latestVersionName: '1.0.0',
+      forceUpdate: false,
+      updateApkUrl: `${PUBLIC_SITE_URL}/download`,
+      announcement: null,
+      featureFlags: {
+        liveTv: true,
+        sportsFirst: true,
+        audioOnlyMode: true,
+        matchdaySpotlight: true,
+        smartTvFreeMode: true,
+        voiceAiEnabled: true,
+        moviesEnabled: true
+      },
+      uiSections: [
+        {
+          id: 'live_sports',
+          titleSw: 'Michezo Mubashara (Live Sports)',
+          titleEn: 'Live Sports',
+          layout: 'spotlight-row',
+          channelIds: sportsChannels.map((c) => c.id)
+        },
+        {
+          id: 'all_channels',
+          titleSw: 'Vituo Vingine Live',
+          titleEn: 'More Live TV',
+          layout: 'grid',
+          channelIds: entertainmentChannels.map((c) => c.id)
+        }
+      ]
+    },
+    token: parsedApp.token,
+    cdnHost: parsedApp.cdnHost,
+    exp: parsedApp.exp,
+    expiresAt: parsedApp.expiresAt,
+    neverExpires: parsedApp.neverExpires,
+    playerConfig: parsedApp.playerConfig,
+    headers: {
+      ...parsedApp.headers,
+      'X-Neli-Client': 'nelisport-app'
+    },
+    clearKeys: parsedApp.clearKeys,
+    totalChannels: liveChannels.length,
+    totalSportsChannels: sportsChannels.length,
+    sportsChannels,
+    channels: liveChannels,
+    endpoints: {
+      config: `${PUBLIC_SITE_URL}/api/v1/apps/nelisport/config`,
+      nelisportSync: `${PUBLIC_SITE_URL}/baynithalex/api/nelisport`,
+      appSync: `${PUBLIC_SITE_URL}/baynithalex/api/app`,
+      channels: `${PUBLIC_SITE_URL}/baynithalex/api/channels`,
+      cdnToken: `${PUBLIC_SITE_URL}/baynithalex/api/cdn-token`,
+      healthCheck: `${PUBLIC_SITE_URL}/api/channels/health`,
+      proxyStream: `${PUBLIC_SITE_URL}/api/proxy-stream`,
+      voiceAi: `${PUBLIC_SITE_URL}/v1/neli-ai/command`
+    },
+    timestamp: new Date().toISOString()
+  });
 });
 
 // 1.2 Fast Live CDN Token Endpoint (Direct access for NeliTv App, Client VideoPlayer & Browser Verification)
@@ -1899,6 +2267,9 @@ function verifySignedProxyDirToken(token: string): { dir: string; pt: string } |
 
 function isAllowedUpstreamHost(hostname: string): boolean {
   const lower = hostname.toLowerCase();
+  if (isCustomOverrideHostAllowed(lower)) {
+    return true;
+  }
   return ALLOWED_PROXY_DOMAINS.some(
     (domain) => lower === domain || lower.endsWith('.' + domain) || lower.includes(domain)
   );
@@ -1921,10 +2292,13 @@ function isProxyRequestAuthorized(req: Request, hasValidRelayToken = false): boo
   const isNeliAppClient =
     clientHeader === 'nelitv-app' ||
     clientHeader === 'nelitv-web' ||
+    clientHeader === 'nelisport-app' ||
+    clientHeader === 'nelisport-tv' ||
     req.query.app === 'nelitv' ||
+    req.query.app === 'nelisport' ||
     reqApiKey === NELI_API_KEY ||
     Boolean(reqApiKey && getDeveloperByApiKey(reqApiKey)) ||
-    /nelitv|exoplayer|media3|dalvik|okhttp|cronet|dart|flutter|android|ktor|retrofit|lavf|vlc|applecoremedia|tizen|webos|smarttv|googletv|bravia/i.test(userAgent);
+    /nelitv|nelisport|exoplayer|media3|dalvik|okhttp|cronet|dart|flutter|android|ktor|retrofit|lavf|vlc|applecoremedia|tizen|webos|smarttv|googletv|bravia/i.test(userAgent);
 
   return Boolean(
     hasValidRelayToken ||
@@ -1932,9 +2306,10 @@ function isProxyRequestAuthorized(req: Request, hasValidRelayToken = false): boo
     isNeliAppClient ||
     secFetchSite === 'same-origin' ||
     secFetchSite === 'same-site' ||
-    referer.includes('nelitv.online') ||
+    referer.includes('your-max-tv-tanzania-live-tv-sports.ai.studio') ||
+    referer.includes('nelisport.com') ||
+    referer.includes('.ai.studio') ||
     referer.includes('.run.app') ||
-    referer.includes('.vercel.app') ||
     referer.includes('localhost') ||
     (host && referer.includes(host)) ||
     !req.headers.accept?.includes('text/html')
@@ -1954,13 +2329,17 @@ async function fetchUpstreamWithAutoHeal(
     headers['Range'] = rangeHeader;
   }
 
-  const doFetchOnce = async (urlToFetch: string, timeoutMs = 8500) => {
+  const doFetchOnce = async (
+    urlToFetch: string,
+    timeoutMs = 8500,
+    extraHeaders?: Record<string, string>
+  ) => {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
       return await fetch(urlToFetch, {
         method: method === 'HEAD' ? 'HEAD' : 'GET',
-        headers,
+        headers: extraHeaders ? { ...headers, ...extraHeaders } : headers,
         signal: controller.signal
       });
     } finally {
@@ -1968,11 +2347,14 @@ async function fetchUpstreamWithAutoHeal(
     }
   };
 
-  const doFetchWithRetries = async (urlToFetch: string): Promise<globalThis.Response> => {
+  const doFetchWithRetries = async (
+    urlToFetch: string,
+    extraHeaders?: Record<string, string>
+  ): Promise<globalThis.Response> => {
     let lastErr: any = null;
     for (let attempt = 0; attempt < 3; attempt += 1) {
       try {
-        const resp = await doFetchOnce(urlToFetch, attempt === 0 ? 8000 : 9500);
+        const resp = await doFetchOnce(urlToFetch, attempt === 0 ? 8000 : 9500, extraHeaders);
         if (resp.ok || (resp.status >= 400 && resp.status < 500 && resp.status !== 429 && resp.status !== 408)) {
           return resp;
         }
@@ -2026,6 +2408,17 @@ async function fetchUpstreamWithAutoHeal(
           activeUrl = backupUrl;
           response = r2;
         }
+      }
+    } catch {}
+  } else if (response && response.status === 403) {
+    // Hotlink-protected HLS/DASH origins often accept a same-origin Referer + Origin
+    try {
+      const r2 = await doFetchOnce(activeUrl, 6500, {
+        Referer: `${parsed.origin}/`,
+        Origin: parsed.origin
+      });
+      if (r2.ok) {
+        response = r2;
       }
     } catch {}
   }
@@ -2264,11 +2657,34 @@ app.all('/api/proxy-stream', async (req: Request, res: Response) => {
         return res.status(200).send(cachedFresh.body);
       }
 
+      const cachedNegativeStatus = manifestEdgeCache.getNegative(manifestCacheKey);
+      if (cachedNegativeStatus) {
+        const staleFallback = manifestEdgeCache.getStaleFallback(manifestCacheKey);
+        if (staleFallback) {
+          res.setHeader('Content-Type', staleFallback.contentType);
+          res.setHeader('Cache-Control', 'no-store, max-age=0');
+          res.setHeader('X-Neli-Cache', 'stale-fallback');
+          return res.status(200).send(staleFallback.body);
+        }
+        res.setHeader('Cache-Control', 'no-store, max-age=0');
+        res.setHeader('X-Neli-Cache', 'negative-hit');
+        return res.status(cachedNegativeStatus).json({
+          success: false,
+          error: 'Upstream stream temporarily unavailable',
+          upstreamStatus: cachedNegativeStatus
+        });
+      }
+
       try {
         const entry = await manifestEdgeCache.coalesce(manifestCacheKey, async () => {
           const { response, activeUrl: activeTargetUrl } = await fetchUpstreamWithAutoHeal(targetUrl, 'GET');
           if (!response.ok) {
-            throw Object.assign(new Error(`Upstream manifest HTTP ${response.status}`), { upstreamStatus: response.status });
+            const ttl = response.status >= 400 && response.status < 500 ? 15000 : 5000;
+            manifestEdgeCache.setNegative(manifestCacheKey, response.status, ttl);
+            throw Object.assign(new Error(`Upstream manifest HTTP ${response.status}`), {
+              upstreamStatus: response.status,
+              expectedUpstreamHttp: true
+            });
           }
           const contentType = response.headers.get('content-type') || '';
           const isMpdManifest = contentType.includes('dash+xml') || activeTargetUrl.toLowerCase().includes('.mpd');
@@ -2333,6 +2749,14 @@ app.all('/api/proxy-stream', async (req: Request, res: Response) => {
           res.setHeader('Cache-Control', 'no-store, max-age=0');
           res.setHeader('X-Neli-Cache', 'stale-fallback');
           return res.status(200).send(staleFallback.body);
+        }
+        if (manifestErr?.expectedUpstreamHttp && manifestErr?.upstreamStatus) {
+          res.setHeader('Cache-Control', 'no-store, max-age=0');
+          return res.status(manifestErr.upstreamStatus).json({
+            success: false,
+            error: 'Upstream stream temporarily unavailable',
+            upstreamStatus: manifestErr.upstreamStatus
+          });
         }
         throw manifestErr;
       }
@@ -2488,9 +2912,14 @@ app.all('/api/proxy-stream', async (req: Request, res: Response) => {
       res.end();
     }
   } catch (err: any) {
-    console.warn('[Proxy stream error]:', err.message);
+    if (!err?.expectedUpstreamHttp) {
+      console.info('[Proxy stream unavailable]:', err?.message || 'Upstream unavailable');
+    }
     if (!res.headersSent) {
-      res.status(err?.upstreamStatus || 502).json({ error: 'Proxy failed: ' + err.message });
+      res.status(err?.upstreamStatus || 502).json({
+        success: false,
+        error: 'Upstream stream temporarily unavailable'
+      });
     }
   }
 });
@@ -2797,7 +3226,7 @@ app.post('/api/auth/update-trial', (req: Request, res: Response) => {
 
 // ==========================================
 // 5. FREE NELITV CONTENT API & PLAYER API (v1 + Developer Portal)
-// All endpoints anchored to PUBLIC_SITE_URL (https://nelitv.online)
+// All endpoints anchored to PUBLIC_SITE_URL (https://your-max-tv-tanzania-live-tv-sports.ai.studio)
 // Raw streams & DRM keys are strictly NOT accessible outside NeliTv Player/API.
 // ==========================================
 
@@ -3878,7 +4307,7 @@ app.get('/api/harakapay/balance', async (_req: Request, res: Response) => {
 
 // 11. Dynamic Sitemap Generator for Google Search Console & SEO
 app.get('/sitemap.xml', (_req: Request, res: Response) => {
-  const baseUrl = 'https://nelitv.online';
+  const baseUrl = PUBLIC_SITE_URL;
   const today = new Date().toISOString().split('T')[0];
 
   const channelUrls = CHANNELS_DATA.map((ch) => {
@@ -3921,7 +4350,7 @@ ${channelUrls}
 // 12. Robots.txt (Crawler compliance)
 app.get('/robots.txt', (_req: Request, res: Response) => {
   res.setHeader('Content-Type', 'text/plain');
-  res.send(`User-agent: *\nAllow: /\n\nSitemap: https://nelitv.online/sitemap.xml\n`);
+  res.send(`User-agent: *\nAllow: /\n\nSitemap: ${PUBLIC_SITE_URL}/sitemap.xml\n`);
 });
 
 // 13. Ensure /api and /server routes open the NeliTv Portal SPA in production / Vercel

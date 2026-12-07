@@ -9,7 +9,7 @@ interface EmbedPlayerViewProps {
 
 export const EmbedPlayerView: React.FC<EmbedPlayerViewProps> = ({ channel }) => {
   const slug = getChannelRouteSlug(channel);
-  const watchUrl = `https://nelitv.online/${slug}`;
+  const watchUrl = `https://your-max-tv-tanzania-live-tv-sports.ai.studio/${slug}`;
 
   useEffect(() => {
     document.title = `${channel.name} | NeliTv Official Player`;

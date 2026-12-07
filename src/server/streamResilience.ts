@@ -55,6 +55,7 @@ const KNOWN_PROXY_PREFERRED_IDS = new Set<string>([
 
 export class EdgeManifestCache {
   private cache = new Map<string, ManifestCacheEntry>();
+  private negativeCache = new Map<string, { status: number; expiresAt: number }>();
   private inFlight = new Map<string, Promise<ManifestCacheEntry | null>>();
   private readonly freshTtlMs: number;
   private readonly staleFallbackTtlMs: number;
@@ -67,6 +68,24 @@ export class EdgeManifestCache {
     this.freshTtlMs = freshTtlMs;
     this.staleFallbackTtlMs = staleFallbackTtlMs;
     this.maxEntries = maxEntries;
+  }
+
+  getNegative(key: string): number | null {
+    const entry = this.negativeCache.get(key);
+    if (!entry) return null;
+    if (Date.now() <= entry.expiresAt) {
+      return entry.status;
+    }
+    this.negativeCache.delete(key);
+    return null;
+  }
+
+  setNegative(key: string, status: number, ttlMs = 15000): void {
+    if (this.negativeCache.size >= this.maxEntries) {
+      const oldestKey = this.negativeCache.keys().next().value;
+      if (oldestKey) this.negativeCache.delete(oldestKey);
+    }
+    this.negativeCache.set(key, { status, expiresAt: Date.now() + ttlMs });
   }
 
   getFresh(key: string): ManifestCacheEntry | null {
@@ -91,6 +110,7 @@ export class EdgeManifestCache {
   }
 
   set(key: string, body: string, contentType: string): ManifestCacheEntry {
+    this.negativeCache.delete(key);
     if (this.cache.size >= this.maxEntries) {
       const oldestKey = this.cache.keys().next().value;
       if (oldestKey) this.cache.delete(oldestKey);
@@ -311,7 +331,7 @@ export class ChannelHealthGuardian {
       const acao = resp.headers.get('access-control-allow-origin');
       const needsProxy =
         ch.streamFormat === 'hls' &&
-        (!acao || (acao !== '*' && !acao.includes('nelitv.online')));
+        (!acao || (acao !== '*' && !acao.includes('ai.studio')));
 
       existing.statusCode = resp.status;
       existing.latencyMs = latencyMs;
