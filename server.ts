@@ -35,11 +35,19 @@ import {
 import {
   getChannelMatchAliases,
   getManagedOverridesState,
+  getOrderedCandidatesForChannel,
   isCustomOverrideHostAllowed,
   isManagedAzamChannel,
+  recordStreamCandidateFailure,
+  recordStreamCandidateHealthy,
   updateGlobalManagedOverride,
+  updateM3uSyncSources,
   upsertChannelManagedOverride
 } from './src/server/managedOverrides.ts';
+import {
+  probeAllManagedAzamChannels,
+  syncM3uSourcesIntoOverrides
+} from './src/server/m3uSyncEngine.ts';
 
 const PUBLIC_SITE_URL = (
   process.env.NELITV_PUBLIC_URL || 'https://your-max-tv-tanzania-live-tv-sports.ai.studio'
@@ -1221,34 +1229,66 @@ app.all([
   return res.status(404).send('Not Found');
 });
 
+function tokenizeManagedStreamUrl(rawUrl: string, tokenData: CdnTokenRecord): string {
+  const host = tokenData.cdnHost.replace(/\/+$/, '');
+  const trimmed = String(rawUrl || '').trim();
+  if (!trimmed) return trimmed;
+  if (
+    (trimmed.includes('azamtvltd') || trimmed.includes('cdn77.org')) &&
+    host.includes('azamtvltd') &&
+    tokenData.token.includes('.') &&
+    !trimmed.includes('/tok_')
+  ) {
+    try {
+      const u = new URL(trimmed);
+      return `${u.origin}/tok_${tokenData.token}${u.pathname}${u.search}`;
+    } catch {}
+  }
+  return trimmed;
+}
+
+function buildDefaultAzamChannelUrl(ch: typeof CHANNELS_DATA[number], tokenData: CdnTokenRecord): string {
+  const host = tokenData.cdnHost.replace(/\/+$/, '');
+  if (
+    !ch.isAzam &&
+    !ch.streamUrl.includes('azamtvltd.co.tz') &&
+    !ch.streamUrl.includes('cdn77.org')
+  ) {
+    return ch.streamUrl;
+  }
+  let p = ch.streamUrl;
+  try {
+    const u = new URL(ch.streamUrl);
+    p = u.pathname.replace(/^\/tok_[^/]+/, '');
+  } catch {}
+  if (!p.startsWith('/')) p = `/${p}`;
+  return host.includes('azamtvltd') && tokenData.token.includes('.')
+    ? `${host}/tok_${tokenData.token}${p}`
+    : `${host}${p}`;
+}
+
 function buildLiveAzamChannelForApp(
   ch: typeof CHANNELS_DATA[number],
   tokenData: CdnTokenRecord,
   proxyTicket: string
 ) {
   const slug = getChannelRouteSlug(ch);
-  const host = tokenData.cdnHost.replace(/\/+$/, '');
-  const ov = getManagedOverridesState().channelOverrides[ch.id];
-  const hasServerOverride = Boolean(ov && (ov.streamUrl || ov.clearKeys || typeof ov.preferProxy === 'boolean' || ov.streamFormat));
-  const effectiveFormat = ov?.streamFormat || ch.streamFormat;
-  const effectiveClearKeys = ov?.clearKeys || ch.clearKeys;
-  const effectiveEncryption: 'clearkey' | 'none' = effectiveClearKeys && Object.keys(effectiveClearKeys).length > 0 ? 'clearkey' : ch.encryptionType;
+  const ovState = getManagedOverridesState();
+  const ov = ovState.channelOverrides[ch.id];
+  const synced = ovState.syncedCandidates[ch.id] || [];
+  const hasServerOverride = Boolean(
+    ov && (ov.streamUrl || (ov.backupUrls && ov.backupUrls.length > 0) || ov.clearKeys || typeof ov.preferProxy === 'boolean' || ov.streamFormat) ||
+    synced.length > 0
+  );
 
   const isAzam = Boolean(
     ch.isAzam ||
     ch.streamUrl.includes('azamtvltd.co.tz') ||
     ch.streamUrl.includes('cdn77.org')
   );
+  const isManaged = isManagedAzamChannel(ch);
 
   const healthRec = channelHealthGuardian.getRecord(ch.id);
-  const isOnline =
-    typeof ov?.isActive === 'boolean'
-      ? ov.isActive
-      : ov?.streamUrl
-      ? true
-      : healthRec
-      ? healthRec.online
-      : ch.isActive !== false;
   const preferProxy =
     typeof ov?.preferProxy === 'boolean'
       ? ov.preferProxy
@@ -1257,49 +1297,17 @@ function buildLiveAzamChannelForApp(
       : Boolean(ch.preferProxy);
   const latencyMs = healthRec ? healthRec.latencyMs : null;
 
-  // If an admin set a custom override URL for this channel, prioritize it cleanly
-  if (ov?.streamUrl) {
-    let resolvedOverrideUrl = ov.streamUrl;
-    if (
-      (resolvedOverrideUrl.includes('azamtvltd') || resolvedOverrideUrl.includes('cdn77.org')) &&
-      host.includes('azamtvltd') &&
-      tokenData.token.includes('.') &&
-      !resolvedOverrideUrl.includes('/tok_')
-    ) {
-      try {
-        const u = new URL(resolvedOverrideUrl);
-        resolvedOverrideUrl = `${u.origin}/tok_${tokenData.token}${u.pathname}${u.search}`;
-      } catch {}
-    }
-
-    const proxyStreamUrl = `${PUBLIC_SITE_URL}/api/proxy-stream?url=${encodeURIComponent(resolvedOverrideUrl)}&pt=${encodeURIComponent(proxyTicket)}&directSegments=1`;
-    return {
-      ...ch,
-      slug,
-      streamFormat: effectiveFormat,
-      streamUrl: resolvedOverrideUrl,
-      tokenizedUrl: resolvedOverrideUrl,
-      encryptionType: effectiveEncryption,
-      clearKeys: effectiveClearKeys,
-      isOnline,
-      preferProxy,
-      hasServerOverride: true,
-      latencyMs,
-      drmScheme: effectiveClearKeys && Object.keys(effectiveClearKeys).length > 0 ? 'clearkey' : 'none',
-      drmInfo:
-        effectiveClearKeys && Object.keys(effectiveClearKeys).length > 0
-          ? {
-              scheme: 'clearkey',
-              preferredKeySystem: 'org.w3.clearkey',
-              schemeUuid: 'e2719d58-a985-b3c9-781a-b030af78d30e',
-              keys: effectiveClearKeys
-            }
-          : null,
-      proxyStreamUrl
-    };
-  }
-
-  if (!isAzam) {
+  if (!isAzam && !isManaged) {
+    const effectiveFormat = ov?.streamFormat || ch.streamFormat;
+    const effectiveClearKeys = ov?.clearKeys || ch.clearKeys;
+    const effectiveEncryption: 'clearkey' | 'none' =
+      effectiveClearKeys && Object.keys(effectiveClearKeys).length > 0 ? 'clearkey' : ch.encryptionType;
+    const isOnline =
+      typeof ov?.isActive === 'boolean'
+        ? ov.isActive
+        : healthRec
+        ? healthRec.online
+        : ch.isActive !== false;
     const proxyStreamUrl = `${PUBLIC_SITE_URL}/api/proxy-stream?url=${encodeURIComponent(ch.streamUrl)}&pt=${encodeURIComponent(proxyTicket)}`;
     return {
       ...ch,
@@ -1325,17 +1333,44 @@ function buildLiveAzamChannelForApp(
     };
   }
 
-  let p = ch.streamUrl;
-  try {
-    const u = new URL(ch.streamUrl);
-    p = u.pathname.replace(/^\/tok_[^/]+/, '');
-  } catch {}
-  if (!p.startsWith('/')) p = `/${p}`;
+  const defaultUrl = buildDefaultAzamChannelUrl(ch, tokenData);
+  const candidates = getOrderedCandidatesForChannel(
+    ch,
+    defaultUrl,
+    ov?.streamFormat || ch.streamFormat,
+    (u) => tokenizeManagedStreamUrl(u, tokenData)
+  );
 
-  const freshUrl =
-    host.includes('azamtvltd') && tokenData.token.includes('.')
-      ? `${host}/tok_${tokenData.token}${p}`
-      : `${host}${p}`;
+  const activeCand = candidates[0] || {
+    url: defaultUrl,
+    format: ov?.streamFormat || ch.streamFormat,
+    clearKeys: ov?.clearKeys || ch.clearKeys,
+    source: 'default-cdn' as const,
+    cooledDown: false
+  };
+
+  const effectiveUrl = activeCand.url;
+  const effectiveFormat = activeCand.format || ov?.streamFormat || ch.streamFormat;
+  const effectiveClearKeys = activeCand.clearKeys || ov?.clearKeys || ch.clearKeys;
+  const effectiveEncryption: 'clearkey' | 'none' =
+    effectiveClearKeys && Object.keys(effectiveClearKeys).length > 0 ? 'clearkey' : ch.encryptionType;
+
+  const isOnline =
+    typeof ov?.isActive === 'boolean'
+      ? ov.isActive
+      : ov?.streamUrl || (ov?.backupUrls && ov.backupUrls.length > 0) || synced.length > 0 || activeCand.healthyVerified
+      ? true
+      : healthRec
+      ? healthRec.online
+      : ch.isActive !== false;
+
+  const backupStreamUrls = candidates.slice(1).map((c) => ({
+    url: c.url,
+    proxyUrl: `${PUBLIC_SITE_URL}/api/proxy-stream?url=${encodeURIComponent(c.url)}&pt=${encodeURIComponent(proxyTicket)}&directSegments=1`,
+    format: c.format,
+    source: c.source,
+    clearKeys: c.clearKeys || null
+  }));
 
   return {
     ...ch,
@@ -1346,9 +1381,11 @@ function buildLiveAzamChannelForApp(
     isOnline,
     preferProxy: typeof ov?.preferProxy === 'boolean' ? ov.preferProxy : false,
     hasServerOverride,
+    activeSource: activeCand.source,
+    backupStreamUrls,
     latencyMs,
-    streamUrl: freshUrl,
-    tokenizedUrl: freshUrl,
+    streamUrl: effectiveUrl,
+    tokenizedUrl: effectiveUrl,
     drmScheme: effectiveClearKeys && Object.keys(effectiveClearKeys).length > 0 ? 'clearkey' : 'none',
     drmInfo:
       effectiveClearKeys && Object.keys(effectiveClearKeys).length > 0
@@ -1360,7 +1397,7 @@ function buildLiveAzamChannelForApp(
           }
         : null,
     codecProfile: 'avc1+mp4a',
-    proxyStreamUrl: `${PUBLIC_SITE_URL}/api/proxy-stream?url=${encodeURIComponent(freshUrl)}&pt=${encodeURIComponent(proxyTicket)}&directSegments=1`
+    proxyStreamUrl: `${PUBLIC_SITE_URL}/api/proxy-stream?url=${encodeURIComponent(effectiveUrl)}&pt=${encodeURIComponent(proxyTicket)}&directSegments=1`
   };
 }
 
@@ -1901,6 +1938,21 @@ app.get(['/baynithalex/api/app', '/baynithalex/api/bootstrap'], async (req: Requ
 // Leaves all other non-Azam auto-playing channels untouched inside the native app!
 app.get(['/baynithalex/api/azam-resolver', '/api/v1/apps/nelitv/azam-resolver'], async (req: Request, res: Response) => {
   const force = req.query.refresh === 'true' || req.query.fresh === '1';
+  const failedUrlParam = typeof req.query.failedUrl === 'string' ? req.query.failedUrl.trim() : '';
+  if (failedUrlParam) {
+    recordStreamCandidateFailure(failedUrlParam, 'app-reported-failure');
+    cachedLiveChannelsMemo = null;
+  }
+
+  if (getManagedOverridesState().m3uSyncSources.length > 0) {
+    if (force) {
+      await syncM3uSourcesIntoOverrides(true);
+      cachedLiveChannelsMemo = null;
+    } else {
+      void syncM3uSourcesIntoOverrides(false);
+    }
+  }
+
   const tokenData = await getOrFetchCdnToken(force);
   const { liveChannels } = getMemoizedLiveChannels(tokenData, true);
   const overridesState = getManagedOverridesState();
@@ -1918,12 +1970,14 @@ app.get(['/baynithalex/api/azam-resolver', '/api/v1/apps/nelitv/azam-resolver'],
       name: built.name,
       aliases,
       managedByServer: true,
+      activeSource: (built as any).activeSource || 'default-cdn',
       streamFormat: built.streamFormat,
       directUrl,
       streamUrl: directUrl,
       tokenizedUrl: directUrl,
       proxyStreamUrl: built.proxyStreamUrl || proxyFallbackUrl,
       proxyFallbackUrl,
+      backupStreamUrls: (built as any).backupStreamUrls || [],
       preferProxy: Boolean(built.preferProxy),
       hasServerOverride: Boolean((built as any).hasServerOverride),
       drmScheme: built.drmScheme,
@@ -1939,7 +1993,7 @@ app.get(['/baynithalex/api/azam-resolver', '/api/v1/apps/nelitv/azam-resolver'],
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   res.setHeader(
     'Cache-Control',
-    force ? 'no-store, max-age=0' : 'public, max-age=20, s-maxage=120, stale-while-revalidate=300'
+    force || failedUrlParam ? 'no-store, max-age=0' : 'public, max-age=20, s-maxage=120, stale-while-revalidate=300'
   );
 
   res.json({
@@ -1955,6 +2009,7 @@ app.get(['/baynithalex/api/azam-resolver', '/api/v1/apps/nelitv/azam-resolver'],
     cdnHost: tokenData.cdnHost,
     exp: getSerializedExp(tokenData),
     neverExpires: tokenData.cdnHost.includes('cdn77.org'),
+    m3uSyncedCount: overridesState.lastM3uMatchedCount || 0,
     headers: {
       'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
       Referer: `${PUBLIC_SITE_URL}/`,
@@ -1968,7 +2023,51 @@ app.get(['/baynithalex/api/azam-resolver', '/api/v1/apps/nelitv/azam-resolver'],
   });
 });
 
-// Admin Portal Endpoints for Updating Azam Managed Links & Global Token/Host Live
+// App runtime failure reporting -> puts broken URL in cooldown and immediately returns promoted backup for that channel
+app.post(['/baynithalex/api/report-failure', '/api/v1/apps/nelitv/report-failure'], async (req: Request, res: Response) => {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Cache-Control', 'no-store, max-age=0');
+  const channelId = typeof req.body?.channelId === 'string' ? req.body.channelId.trim() : '';
+  const failedUrl = typeof req.body?.failedUrl === 'string' ? req.body.failedUrl.trim() : '';
+  const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim() : 'player-error';
+
+  if (failedUrl) {
+    recordStreamCandidateFailure(failedUrl, reason);
+    cachedLiveChannelsMemo = null;
+  }
+
+  const tokenData = await getOrFetchCdnToken(true);
+  const proxyTicket = signClientToken({ scope: 'player-proxy', client: 'nelitv-app' }, 12 * 3600);
+  const targetCh = CHANNELS_DATA.find(
+    (c) =>
+      isManagedAzamChannel(c) &&
+      (c.id === channelId ||
+        getChannelRouteSlug(c) === channelId ||
+        getChannelMatchAliases(c).includes(channelId.toLowerCase()))
+  );
+
+  if (!targetCh) {
+    return res.json({ success: true, recorded: Boolean(failedUrl), nextChannel: null });
+  }
+
+  const rebuilt = buildLiveAzamChannelForApp(targetCh, tokenData, proxyTicket);
+  return res.json({
+    success: true,
+    recorded: Boolean(failedUrl),
+    nextChannel: {
+      id: rebuilt.id,
+      name: rebuilt.name,
+      activeSource: (rebuilt as any).activeSource || 'default-cdn',
+      streamFormat: rebuilt.streamFormat,
+      directUrl: rebuilt.tokenizedUrl || rebuilt.streamUrl,
+      proxyStreamUrl: rebuilt.proxyStreamUrl,
+      clearKeys: rebuilt.clearKeys || null,
+      backupStreamUrls: (rebuilt as any).backupStreamUrls || []
+    }
+  });
+});
+
+// Admin Portal Endpoints for Updating Azam Managed Links, Backups, M3U Auto-Sync & Global Token/Host Live
 app.get('/api/portal/azam-overrides', async (req: Request, res: Response) => {
   res.setHeader('Cache-Control', 'no-store, max-age=0');
   const token = extractPortalTokenFromReq(req);
@@ -1979,15 +2078,22 @@ app.get('/api/portal/azam-overrides', async (req: Request, res: Response) => {
 
   const ovState = getManagedOverridesState();
   const activeToken = await getOrFetchCdnToken(false);
-  const managedChannels = CHANNELS_DATA.filter((ch) => isManagedAzamChannel(ch)).map((ch) => ({
-    id: ch.id,
-    slug: getChannelRouteSlug(ch),
-    name: ch.name,
-    defaultStreamUrl: ch.streamUrl,
-    defaultFormat: ch.streamFormat,
-    defaultClearKeys: ch.clearKeys || null,
-    override: ovState.channelOverrides[ch.id] || null
-  }));
+  const proxyTicket = signClientToken({ scope: 'player-proxy', client: 'nelitv-app' }, 12 * 3600);
+  const managedChannels = CHANNELS_DATA.filter((ch) => isManagedAzamChannel(ch)).map((ch) => {
+    const built = buildLiveAzamChannelForApp(ch, activeToken, proxyTicket);
+    return {
+      id: ch.id,
+      slug: getChannelRouteSlug(ch),
+      name: ch.name,
+      defaultStreamUrl: ch.streamUrl,
+      defaultFormat: ch.streamFormat,
+      defaultClearKeys: ch.clearKeys || null,
+      activeResolvedUrl: built.tokenizedUrl || built.streamUrl,
+      activeSource: (built as any).activeSource || 'default-cdn',
+      syncedCount: (ovState.syncedCandidates[ch.id] || []).length,
+      override: ovState.channelOverrides[ch.id] || null
+    };
+  });
 
   return res.json({
     success: true,
@@ -2012,6 +2118,53 @@ app.post('/api/portal/azam-overrides/global', (req: Request, res: Response) => {
   return res.json({ success: true, state: nextState });
 });
 
+app.post('/api/portal/azam-overrides/m3u', async (req: Request, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store, max-age=0');
+  const token = extractPortalTokenFromReq(req);
+  const verified = token ? verifyClientToken(token) : null;
+  if (!verified || verified.scope !== 'nelitv-portal') {
+    return res.status(401).json({ success: false, error: 'Unauthorized portal token' });
+  }
+
+  const rawSources = Array.isArray(req.body?.sources)
+    ? req.body.sources
+    : typeof req.body?.sourcesText === 'string'
+    ? req.body.sourcesText.split(/\r?\n/)
+    : [];
+  updateM3uSyncSources(rawSources);
+  const syncResult = await syncM3uSourcesIntoOverrides(true);
+  cachedLiveChannelsMemo = null;
+  return res.json({
+    success: true,
+    fetchedSources: syncResult.fetchedSources,
+    matchedChannels: syncResult.matchedChannels,
+    errors: syncResult.errors,
+    state: syncResult.state
+  });
+});
+
+app.post('/api/portal/azam-overrides/probe', async (req: Request, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store, max-age=0');
+  const token = extractPortalTokenFromReq(req);
+  const verified = token ? verifyClientToken(token) : null;
+  if (!verified || verified.scope !== 'nelitv-portal') {
+    return res.status(401).json({ success: false, error: 'Unauthorized portal token' });
+  }
+
+  const activeToken = await getOrFetchCdnToken(false);
+  const results = await probeAllManagedAzamChannels(
+    (ch) => buildDefaultAzamChannelUrl(ch, activeToken),
+    (u) => tokenizeManagedStreamUrl(u, activeToken)
+  );
+  cachedLiveChannelsMemo = null;
+  return res.json({
+    success: true,
+    healthyCount: results.filter((r) => r.healthy).length,
+    totalCount: results.length,
+    results
+  });
+});
+
 app.post('/api/portal/azam-overrides/channel', (req: Request, res: Response) => {
   res.setHeader('Cache-Control', 'no-store, max-age=0');
   const token = extractPortalTokenFromReq(req);
@@ -2027,6 +2180,14 @@ app.post('/api/portal/azam-overrides/channel', (req: Request, res: Response) => 
 
   const clear = Boolean(req.body?.clear);
   const streamUrl = typeof req.body?.streamUrl === 'string' ? req.body.streamUrl.trim() : undefined;
+  const backupUrls =
+    req.body?.backupUrls === null
+      ? null
+      : Array.isArray(req.body?.backupUrls)
+      ? req.body.backupUrls
+      : typeof req.body?.backupUrlsText === 'string'
+      ? req.body.backupUrlsText.split(/\r?\n/)
+      : undefined;
   const rawFormat = req.body?.streamFormat;
   const streamFormat =
     rawFormat === 'dash' || rawFormat === 'hls' || rawFormat === 'mp4' ? rawFormat : undefined;
@@ -2047,6 +2208,7 @@ app.post('/api/portal/azam-overrides/channel', (req: Request, res: Response) => 
   const nextState = upsertChannelManagedOverride({
     channelId,
     streamUrl,
+    backupUrls,
     streamFormat,
     clearKeys,
     preferProxy,
@@ -2421,6 +2583,50 @@ async function fetchUpstreamWithAutoHeal(
         response = r2;
       }
     } catch {}
+  }
+
+  // If still failing, check multi-link backups & M3U-synced candidates for any matching managed Azam channel
+  const stillFailed = !response || response.status === 401 || response.status === 403 || response.status === 404 || response.status === 429 || response.status >= 500;
+  if (stillFailed && /\.(?:mpd|m3u8|mp4)(?:\?|$)/i.test(targetUrl)) {
+    recordStreamCandidateFailure(activeUrl, `HTTP ${response?.status ?? 0}`);
+    const ovState = getManagedOverridesState();
+    const tokenData = await getOrFetchCdnToken(false);
+    const matchedCh = CHANNELS_DATA.find((ch) => {
+      if (!isManagedAzamChannel(ch)) return false;
+      const ov = ovState.channelOverrides[ch.id];
+      const synced = ovState.syncedCandidates[ch.id] || [];
+      const defaultU = buildDefaultAzamChannelUrl(ch, tokenData);
+      const urls = [ov?.streamUrl, ...(ov?.backupUrls || []), ...synced.map((s) => s.url), defaultU, ch.streamUrl].filter(Boolean) as string[];
+      return urls.some((u) => u === targetUrl || activeUrl.includes(u) || (getChannelRouteSlug(ch) && targetUrl.toLowerCase().includes(getChannelRouteSlug(ch).replace(/-/g, ''))));
+    });
+
+    if (matchedCh) {
+      const candidates = getOrderedCandidatesForChannel(
+        matchedCh,
+        buildDefaultAzamChannelUrl(matchedCh, tokenData),
+        matchedCh.streamFormat,
+        (u) => tokenizeManagedStreamUrl(u, tokenData)
+      );
+      for (const cand of candidates) {
+        if (cand.url === targetUrl || cand.url === activeUrl) continue;
+        try {
+          const rBackup = await doFetchWithRetries(cand.url);
+          if (rBackup.ok) {
+            recordStreamCandidateHealthy(cand.url, rBackup.status);
+            activeUrl = cand.url;
+            response = rBackup;
+            cachedLiveChannelsMemo = null;
+            break;
+          } else {
+            recordStreamCandidateFailure(cand.url, `HTTP ${rBackup.status}`);
+          }
+        } catch {
+          recordStreamCandidateFailure(cand.url, 'network-error');
+        }
+      }
+    }
+  } else if (response && response.ok && /\.(?:mpd|m3u8|mp4)(?:\?|$)/i.test(activeUrl)) {
+    recordStreamCandidateHealthy(activeUrl, response.status);
   }
 
   if (!response) {
@@ -4351,6 +4557,23 @@ ${channelUrls}
 app.get('/robots.txt', (_req: Request, res: Response) => {
   res.setHeader('Content-Type', 'text/plain');
   res.send(`User-agent: *\nAllow: /\n\nSitemap: ${PUBLIC_SITE_URL}/sitemap.xml\n`);
+});
+
+// 12b. Non-Azam, Non-Embed Direct Channels PDF Export
+app.get(['/nelitv-non-azam-channels.pdf', '/baynithalex/api/channels/non-azam.pdf'], (_req: Request, res: Response) => {
+  const candidates = [
+    path.join(__dirname, 'public', 'nelitv-non-azam-channels.pdf'),
+    path.join(__dirname, 'dist', 'nelitv-non-azam-channels.pdf'),
+    path.join(process.cwd(), 'public', 'nelitv-non-azam-channels.pdf')
+  ];
+  const file = candidates.find((p) => fs.existsSync(p));
+  if (!file) {
+    return res.status(404).send('PDF not found');
+  }
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', 'attachment; filename="nelitv-non-azam-channels.pdf"');
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  return res.sendFile(file);
 });
 
 // 13. Ensure /api and /server routes open the NeliTv Portal SPA in production / Vercel

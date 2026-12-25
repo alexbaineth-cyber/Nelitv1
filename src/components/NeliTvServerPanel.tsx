@@ -54,9 +54,13 @@ export const NeliTvServerPanel: React.FC = () => {
     defaultStreamUrl: string;
     defaultFormat: 'dash' | 'hls' | 'mp4';
     defaultClearKeys: Record<string, string> | null;
+    activeResolvedUrl?: string;
+    activeSource?: string;
+    syncedCount?: number;
     override: {
       channelId: string;
       streamUrl?: string;
+      backupUrls?: string[];
       streamFormat?: 'dash' | 'hls' | 'mp4';
       clearKeys?: Record<string, string>;
       preferProxy?: boolean;
@@ -65,10 +69,16 @@ export const NeliTvServerPanel: React.FC = () => {
   }>>([]);
   const [globalCdnHostInput, setGlobalCdnHostInput] = useState<string>('');
   const [globalTokenInput, setGlobalTokenInput] = useState<string>('');
+  const [m3uSourcesText, setM3uSourcesText] = useState<string>('');
+  const [m3uSyncStats, setM3uSyncStats] = useState<{ lastSyncAt?: string; matched?: number; error?: string | null }>({});
   const [isSavingGlobalOv, setIsSavingGlobalOv] = useState<boolean>(false);
+  const [isSyncingM3u, setIsSyncingM3u] = useState<boolean>(false);
+  const [isProbingAll, setIsProbingAll] = useState<boolean>(false);
+  const [probeHealthMap, setProbeHealthMap] = useState<Record<string, boolean>>({});
   const [ovStatusMsg, setOvStatusMsg] = useState<string | null>(null);
   const [editingChannelId, setEditingChannelId] = useState<string | null>(null);
   const [editStreamUrl, setEditStreamUrl] = useState<string>('');
+  const [editBackupUrlsText, setEditBackupUrlsText] = useState<string>('');
   const [editFormat, setEditFormat] = useState<'dash' | 'hls' | 'mp4'>('dash');
   const [editClearKeyPair, setEditClearKeyPair] = useState<string>('');
   const [editPreferProxy, setEditPreferProxy] = useState<boolean>(false);
@@ -133,6 +143,12 @@ export const NeliTvServerPanel: React.FC = () => {
       if (data?.success) {
         setGlobalCdnHostInput(data.state?.globalCdnHost || '');
         setGlobalTokenInput(data.state?.globalToken || '');
+        setM3uSourcesText(Array.isArray(data.state?.m3uSyncSources) ? data.state.m3uSyncSources.join('\n') : '');
+        setM3uSyncStats({
+          lastSyncAt: data.state?.lastM3uSyncAt,
+          matched: data.state?.lastM3uMatchedCount,
+          error: data.state?.lastM3uError
+        });
         setOvChannels(Array.isArray(data.channels) ? data.channels : []);
       }
     } catch {}
@@ -178,9 +194,72 @@ export const NeliTvServerPanel: React.FC = () => {
     }
   };
 
+  const saveM3uSources = async (clear = false) => {
+    const portalToken = sessionStorage.getItem('nelitv_portal_token') || '';
+    if (!portalToken) return;
+    setIsSyncingM3u(true);
+    setOvStatusMsg(null);
+    try {
+      const res = await fetch('/api/portal/azam-overrides/m3u', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${portalToken}`,
+          'X-Portal-Token': portalToken
+        },
+        body: JSON.stringify({
+          sourcesText: clear ? '' : m3uSourcesText
+        })
+      });
+      const data = await res.json();
+      if (res.ok && data?.success) {
+        setOvStatusMsg(
+          clear
+            ? 'Vyanzo vya M3U Auto-Sync vimeondolewa.'
+            : `M3U Auto-Sync imekamilika: Vituo ${data.matchedChannels || 0} vimepata link mpya${data.errors?.length ? ` (${data.errors.length} errors)` : ''}.`
+        );
+        await fetchManagedOverrides();
+      }
+    } finally {
+      setIsSyncingM3u(false);
+    }
+  };
+
+  const probeAllManagedStreams = async () => {
+    const portalToken = sessionStorage.getItem('nelitv_portal_token') || '';
+    if (!portalToken) return;
+    setIsProbingAll(true);
+    setOvStatusMsg(null);
+    try {
+      const res = await fetch('/api/portal/azam-overrides/probe', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${portalToken}`,
+          'X-Portal-Token': portalToken
+        }
+      });
+      const data = await res.json();
+      if (res.ok && data?.success) {
+        const nextMap: Record<string, boolean> = {};
+        for (const r of data.results || []) {
+          nextMap[r.channelId] = Boolean(r.healthy);
+        }
+        setProbeHealthMap(nextMap);
+        setOvStatusMsg(
+          `Ukaguzi umekamilika: Vituo ${data.healthyCount}/${data.totalCount} vinajibu 200 OK na link mbovu zimewekwa pembeni automatically.`
+        );
+        await fetchManagedOverrides();
+      }
+    } finally {
+      setIsProbingAll(false);
+    }
+  };
+
   const openChannelOverrideEditor = (ch: typeof ovChannels[number]) => {
     setEditingChannelId(ch.id);
     setEditStreamUrl(ch.override?.streamUrl || '');
+    setEditBackupUrlsText(Array.isArray(ch.override?.backupUrls) ? ch.override.backupUrls.join('\n') : '');
     setEditFormat(ch.override?.streamFormat || ch.defaultFormat || 'dash');
     const ck = ch.override?.clearKeys || ch.defaultClearKeys;
     if (ck && Object.keys(ck).length > 0) {
@@ -221,6 +300,7 @@ export const NeliTvServerPanel: React.FC = () => {
             : {
                 channelId,
                 streamUrl: editStreamUrl.trim(),
+                backupUrlsText: editBackupUrlsText,
                 streamFormat: editFormat,
                 clearKeys: parsedClearKeys,
                 preferProxy: editPreferProxy
@@ -228,7 +308,7 @@ export const NeliTvServerPanel: React.FC = () => {
         )
       });
       if (res.ok) {
-        setOvStatusMsg(clear ? 'Mabadiliko ya kituo yameondolewa.' : 'Link na mipangilio ya kituo imesasishwa live kwa App na Web!');
+        setOvStatusMsg(clear ? 'Mabadiliko ya kituo yameondolewa.' : 'Link Kuu + Backup URLs zimesasishwa live kwa App na Web!');
         setEditingChannelId(null);
         await fetchManagedOverrides();
       }
@@ -400,7 +480,16 @@ curl -s "${BASE_URL}/baynithalex/api/app" \\
             </p>
           </div>
 
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <a
+              href="/nelitv-non-azam-channels.pdf"
+              download="nelitv-non-azam-channels.pdf"
+              className="px-3.5 py-2 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-slate-200 text-xs font-semibold flex items-center gap-1.5 transition whitespace-nowrap shrink-0"
+            >
+              <ExternalLink className="w-3.5 h-3.5 text-[#1ce783]" />
+              <span>Pakua PDF (Vituo 44)</span>
+            </a>
+
             <a
               href="/baynithalex/api/cdn-token"
               target="_blank"
@@ -713,18 +802,27 @@ curl -s "${BASE_URL}/baynithalex/api/app" \\
         </div>
       </section>
 
-      {/* Managed Azam TV Links & Global Token Override (for app.nelitv.com) */}
+      {/* Managed Azam TV Links, Auto-Failover Backups & M3U Auto-Sync (for app.nelitv.com) */}
       <section className="rounded-xl bg-[#141923] border border-white/[0.08] p-5 space-y-5">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-white/[0.08] pb-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-white/[0.08] pb-4">
           <div>
             <h3 className="text-sm font-bold text-white flex items-center gap-2">
               <Server className="w-4 h-4 text-[#1ce783]" />
-              <span>Badili Link &amp; Token za Vituo vya Azam (Live kwa app.nelitv.com)</span>
+              <span>Azam Auto-Failover, Backup URLs &amp; M3U Auto-Sync (app.nelitv.com)</span>
             </h3>
             <p className="text-xs text-slate-400 mt-0.5">
-              Ukibadili Token, CDN Host, au Link ya kituo kimojawapo hapa, app yako ya <code className="text-[#1ce783]">app.nelitv.com</code> inajibadili yenyewe bila update ya APK. Vituo vingine nje ya orodha hii vinaendelea kucheza vyenyewe.
+              Weka link za akiba (Backup 1, 2, 3) au M3U Playlist moja kwa moja — link kuu ikigoma (403/offline), server inaruka automatically kwenda link inayocheza bila kusubiri update.
             </p>
           </div>
+          <button
+            type="button"
+            onClick={() => void probeAllManagedStreams()}
+            disabled={isProbingAll}
+            className="px-3.5 py-2 rounded-lg bg-[#1ce783] hover:bg-[#19d377] text-[#04120b] text-xs font-bold flex items-center gap-1.5 cursor-pointer shrink-0 disabled:opacity-50"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isProbingAll ? 'animate-spin' : ''}`} />
+            <span>{isProbingAll ? 'Inapima Vituo...' : 'Pima Link Zote (Auto-Failover)'}</span>
+          </button>
         </div>
 
         {ovStatusMsg && (
@@ -775,11 +873,60 @@ curl -s "${BASE_URL}/baynithalex/api/app" \\
           </div>
         </div>
 
+        {/* M3U / JSON Playlist Auto-Sync */}
+        <div className="p-4 rounded-lg bg-[#0b0e14] border border-white/[0.06] space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label className="text-xs font-semibold text-slate-200">
+              Vyanzo vya M3U / Playlist Auto-Sync (Link 1 kwa mstari — inavuta ClearKeys na URLs za Azam automatically)
+            </label>
+            {typeof m3uSyncStats.matched === 'number' && (
+              <span className="text-[11px] font-mono text-[#1ce783]">
+                Matched: {m3uSyncStats.matched} vituo
+              </span>
+            )}
+          </div>
+          <textarea
+            rows={2}
+            value={m3uSourcesText}
+            onChange={(e) => setM3uSourcesText(e.target.value)}
+            placeholder="https://example.com/azam-playlist.m3u&#10;https://backup.example.com/channels.json"
+            className="w-full px-3 py-2 rounded-lg bg-[#141923] border border-white/[0.1] text-xs font-mono text-white focus:outline-none focus:border-[#1ce783]"
+          />
+          {m3uSyncStats.error && (
+            <div className="text-[11px] text-amber-300 font-mono">{m3uSyncStats.error}</div>
+          )}
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void saveM3uSources(false)}
+              disabled={isSyncingM3u}
+              className="px-3.5 py-1.5 rounded-lg bg-white/[0.1] hover:bg-white/[0.16] border border-white/[0.1] text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+            >
+              {isSyncingM3u ? 'Inavuta Playlist...' : 'Hifadhi & Sync M3U Sasa'}
+            </button>
+            {m3uSourcesText.trim() && (
+              <button
+                type="button"
+                onClick={() => void saveM3uSources(true)}
+                disabled={isSyncingM3u}
+                className="px-3 py-1.5 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] text-slate-300 text-xs cursor-pointer"
+              >
+                Ondoa M3U
+              </button>
+            )}
+          </div>
+        </div>
+
         {/* Per-Channel Managed Override Grid */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
           {ovChannels.map((ch) => {
             const isEditing = editingChannelId === ch.id;
-            const hasOverride = Boolean(ch.override?.streamUrl || ch.override?.clearKeys || typeof ch.override?.preferProxy === 'boolean');
+            const backupCount = ch.override?.backupUrls?.length || 0;
+            const syncedCount = ch.syncedCount || 0;
+            const hasOverride = Boolean(
+              ch.override?.streamUrl || backupCount > 0 || syncedCount > 0 || ch.override?.clearKeys || typeof ch.override?.preferProxy === 'boolean'
+            );
+            const probeState = probeHealthMap[ch.id];
             return (
               <div
                 key={ch.id}
@@ -791,16 +938,32 @@ curl -s "${BASE_URL}/baynithalex/api/app" \\
               >
                 <div className="flex items-center justify-between gap-2">
                   <div className="min-w-0">
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       <span className="text-xs font-bold text-white truncate">{ch.name}</span>
-                      {hasOverride && (
+                      {typeof probeState === 'boolean' && (
+                        <span
+                          className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                            probeState
+                              ? 'bg-emerald-500/20 text-emerald-300'
+                              : 'bg-rose-500/20 text-rose-300'
+                          }`}
+                        >
+                          {probeState ? '200 OK' : 'Offline'}
+                        </span>
+                      )}
+                      {ch.activeSource && ch.activeSource !== 'default-cdn' && (
                         <span className="px-1.5 py-0.5 rounded bg-[#1ce783]/15 text-[#1ce783] text-[10px] font-bold">
-                          Custom Link
+                          {ch.activeSource}
+                        </span>
+                      )}
+                      {(backupCount > 0 || syncedCount > 0) && (
+                        <span className="px-1.5 py-0.5 rounded bg-white/[0.08] text-slate-300 text-[10px]">
+                          +{backupCount + syncedCount} backup
                         </span>
                       )}
                     </div>
                     <div className="text-[11px] font-mono text-slate-400 truncate mt-0.5">
-                      {ch.override?.streamUrl || ch.defaultStreamUrl}
+                      {ch.activeResolvedUrl || ch.override?.streamUrl || ch.defaultStreamUrl}
                     </div>
                   </div>
                   <button
@@ -815,12 +978,22 @@ curl -s "${BASE_URL}/baynithalex/api/app" \\
                 {isEditing && (
                   <div className="mt-3 pt-3 border-t border-white/[0.08] space-y-2.5">
                     <div className="space-y-1">
-                      <label className="text-[11px] text-slate-300">Stream URL Mpya (.mpd / .m3u8):</label>
+                      <label className="text-[11px] text-slate-300">Stream URL Kuu (.mpd / .m3u8):</label>
                       <input
                         type="text"
                         value={editStreamUrl}
                         onChange={(e) => setEditStreamUrl(e.target.value)}
                         placeholder={ch.defaultStreamUrl}
+                        className="w-full px-2.5 py-1.5 rounded bg-[#141923] border border-white/[0.12] text-xs font-mono text-white focus:outline-none focus:border-[#1ce783]"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-[11px] text-slate-300">Backup URLs za Akiba (Link 1 kwa mstari — Auto-Failover):</label>
+                      <textarea
+                        rows={2}
+                        value={editBackupUrlsText}
+                        onChange={(e) => setEditBackupUrlsText(e.target.value)}
+                        placeholder="https://backup1.example.com/stream.m3u8&#10;https://backup2.example.com/stream.mpd"
                         className="w-full px-2.5 py-1.5 rounded bg-[#141923] border border-white/[0.12] text-xs font-mono text-white focus:outline-none focus:border-[#1ce783]"
                       />
                     </div>
