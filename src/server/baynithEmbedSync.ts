@@ -1,4 +1,4 @@
-import { CHANNELS_DATA } from '../data/channels.ts';
+import { Channel, CHANNELS_DATA } from '../data/channels.ts';
 import { getChannelMatchAliases, isManagedAzamChannel } from './managedOverrides.ts';
 
 export const BAYNITH_EMBED_CATALOG_URL =
@@ -12,6 +12,10 @@ interface BaynithCatalogItem {
   id?: string;
   name?: string;
   title?: string;
+  logo?: string;
+  category?: string;
+  language?: string;
+  description?: string;
   embed_url?: string;
 }
 
@@ -19,14 +23,14 @@ interface EmbedSyncCache {
   syncedAt: string | null;
   lastAttemptAt: number;
   embedsByChannelId: Record<string, string>;
-  unmatched: Array<{ id: string; name: string; embedUrl: string }>;
+  extraChannels: Channel[];
 }
 
 const cache: EmbedSyncCache = {
   syncedAt: null,
   lastAttemptAt: 0,
   embedsByChannelId: {},
-  unmatched: []
+  extraChannels: []
 };
 
 let inFlight: Promise<EmbedSyncCache> | null = null;
@@ -45,11 +49,69 @@ function sanitizeEmbedUrl(raw?: string): string | null {
   }
 }
 
+function sanitizeHttpsUrl(raw?: string): string {
+  const value = typeof raw === 'string' ? raw.trim() : '';
+  if (!value) return '';
+  try {
+    const parsed = new URL(value);
+    if (parsed.protocol !== 'https:') return '';
+    return parsed.toString();
+  } catch {
+    return '';
+  }
+}
+
 function normalizeToken(value?: string): string {
   return String(value || '')
     .toLowerCase()
     .trim()
     .replace(/[^a-z0-9]/g, '');
+}
+
+function mapCategory(rawCategory?: string): string[] {
+  const c = String(rawCategory || '').toLowerCase();
+  if (c.includes('sport')) return ['sport', 'entertainment'];
+  if (c.includes('movie') || c.includes('cinema')) return ['movies', 'entertainment'];
+  if (c.includes('kid') || c.includes('cartoon')) return ['kids', 'entertainment'];
+  if (c.includes('news')) return ['news'];
+  if (c.includes('music')) return ['music', 'entertainment'];
+  if (c.includes('doc')) return ['documentary', 'entertainment'];
+  return ['entertainment'];
+}
+
+function mapLanguage(rawLang?: string): string {
+  const l = String(rawLang || '').toLowerCase();
+  if (l.includes('sw')) return 'sw';
+  return 'en';
+}
+
+function toSafeExtraChannel(item: BaynithCatalogItem, embedUrl: string, idx: number): Channel {
+  const rawName = String(item.name || item.title || '').trim();
+  const safeIdPart = String(item.id || normalizeToken(rawName) || idx).replace(/[^a-zA-Z0-9_-]/g, '');
+  const logo = sanitizeHttpsUrl(item.logo);
+  return {
+    id: `baynith-auto-${safeIdPart}`,
+    name: rawName,
+    description: String(item.description || `${rawName} live stream`).trim().slice(0, 180),
+    streamUrl: embedUrl,
+    tokenizedUrl: embedUrl,
+    embedUrl,
+    streamFormat: 'embed',
+    thumbnailUrl: logo,
+    category: mapCategory(item.category),
+    language: mapLanguage(item.language),
+    isActive: true,
+    isOnline: true,
+    isMaintenance: false,
+    isAdult: false,
+    order: 200 + idx,
+    viewerCount: 0,
+    totalViews: 0,
+    requiredPackages: [],
+    encryptionType: 'none',
+    isAzam: false,
+    bandwidthSaverSupported: false
+  };
 }
 
 /**
@@ -83,8 +145,10 @@ export async function syncBaynithEmbedCatalog(force = false): Promise<EmbedSyncC
       const items: BaynithCatalogItem[] = Array.isArray(data?.channels) ? data.channels : [];
 
       const managedChannels = CHANNELS_DATA.filter((ch) => isManagedAzamChannel(ch));
+      const existingNames = new Set(CHANNELS_DATA.map((ch) => normalizeToken(ch.name)));
       const nextEmbeds: Record<string, string> = {};
-      const nextUnmatched: Array<{ id: string; name: string; embedUrl: string }> = [];
+      const nextExtras: Channel[] = [];
+      const seenExtraKeys = new Set<string>();
 
       for (const item of items) {
         const embedUrl = sanitizeEmbedUrl(item.embed_url);
@@ -104,17 +168,18 @@ export async function syncBaynithEmbedCatalog(force = false): Promise<EmbedSyncC
         if (matchedId) {
           nextEmbeds[matchedId] = embedUrl;
         } else {
-          nextUnmatched.push({
-            id: String(item.id || ''),
-            name: String(item.name || item.title || ''),
-            embedUrl
-          });
+          const rawName = String(item.name || item.title || '').trim();
+          const key = normalizeToken(rawName);
+          if (rawName && key && !existingNames.has(key) && !seenExtraKeys.has(key)) {
+            seenExtraKeys.add(key);
+            nextExtras.push(toSafeExtraChannel(item, embedUrl, nextExtras.length));
+          }
         }
       }
 
-      if (Object.keys(nextEmbeds).length > 0) {
+      if (Object.keys(nextEmbeds).length > 0 || nextExtras.length > 0) {
         cache.embedsByChannelId = nextEmbeds;
-        cache.unmatched = nextUnmatched;
+        cache.extraChannels = nextExtras;
         cache.syncedAt = new Date().toISOString();
       }
     } catch {
@@ -128,8 +193,19 @@ export async function syncBaynithEmbedCatalog(force = false): Promise<EmbedSyncC
   return inFlight;
 }
 
+export function startBaynithEmbedSync(): void {
+  void syncBaynithEmbedCatalog(true).catch(() => {});
+  setInterval(() => {
+    void syncBaynithEmbedCatalog(true).catch(() => {});
+  }, SYNC_TTL_MS);
+}
+
 export function getSyncedBaynithEmbedUrl(channelId: string): string | null {
   return cache.embedsByChannelId[channelId] || null;
+}
+
+export function getBaynithExtraChannels(): Channel[] {
+  return cache.extraChannels;
 }
 
 export function getBaynithEmbedSnapshot() {
@@ -138,6 +214,6 @@ export function getBaynithEmbedSnapshot() {
     syncedAt: cache.syncedAt,
     count: Object.keys(cache.embedsByChannelId).length,
     embeds: { ...cache.embedsByChannelId },
-    unmatched: [...cache.unmatched]
+    extraChannels: [...cache.extraChannels]
   };
 }

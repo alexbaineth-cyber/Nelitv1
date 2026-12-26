@@ -18,6 +18,7 @@ import {
   isIPhoneOrIOS
 } from '../utils/orientation.ts';
 import { useServiceWorkerOnline } from '../hooks/useServiceWorkerOnline.ts';
+import { useNetworkProfile, getNetworkSnapshot, getAdaptiveStartBandwidthBps } from '../hooks/useNetworkProfile.ts';
 import { OfflineWatchPlaceholder } from './OfflineWatchPlaceholder.tsx';
 import { AdsterraFullscreenBanner } from './AdsterraAds.tsx';
 import { NELI_VOICE_PLAYER_EVENT, VoicePlayerCommandDetail } from '../utils/neliVoiceBridge.ts';
@@ -87,14 +88,12 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   const containerRef = useRef<HTMLDivElement>(null);
 
 function getBalancedStartBandwidthEstimate(): number {
+  let saved: number | undefined;
   try {
-    const saved = Number(localStorage.getItem('nelitv_abr_bw_bps'));
-    if (Number.isFinite(saved) && saved > 250_000) {
-      // Clamp startup estimate to normal balanced range (~360p-576p) so playback starts cleanly without ladder reloads
-      return Math.max(650_000, Math.min(1_550_000, Math.round(saved)));
-    }
+    const raw = Number(localStorage.getItem('nelitv_abr_bw_bps'));
+    if (Number.isFinite(raw) && raw > 250_000) saved = raw;
   } catch {}
-  return 950_000;
+  return getAdaptiveStartBandwidthBps(saved);
 }
 
 function persistAbrBandwidthEstimate(bps: number) {
@@ -154,8 +153,9 @@ function persistAbrBandwidthEstimate(bps: number) {
   const [selectedQuality, setSelectedQuality] = useState<QualityOption>('auto');
   const [currentResolution, setCurrentResolution] = useState<string>('Auto');
 
-  // Offline & Service Worker connectivity check for watching
+  // Offline & live network speed detection for weak/dropping connections
   const { isOffline, swStatus, checkConnectionNow, isReconnecting } = useServiceWorkerOnline();
+  const networkProfile = useNetworkProfile();
 
   const handleOfflineRetry = useCallback(async () => {
     const isBack = await checkConnectionNow();
@@ -169,8 +169,11 @@ function persistAbrBandwidthEstimate(bps: number) {
   const [bufferSeconds, setBufferSeconds] = useState<number>(30);
   const [bitrateKbps, setBitrateKbps] = useState<number>(1800);
 
-  // Monitor real-time buffer health and bitrate
+  // Monitor real-time buffer health and bitrate (only for direct video streams, never embeds)
   useEffect(() => {
+    if (channel.streamFormat === 'embed' || Boolean(channel.embedUrl)) return;
+    let lastRoundedBuf = -1;
+    let lastBitrate = -1;
     const interval = setInterval(() => {
       if (videoRef.current) {
         const vid = videoRef.current;
@@ -182,17 +185,24 @@ function persistAbrBandwidthEstimate(bps: number) {
             break;
           }
         }
-        setBufferSeconds(buf);
+        const rounded = Math.round(buf);
+        if (rounded !== lastRoundedBuf) {
+          lastRoundedBuf = rounded;
+          setBufferSeconds(buf);
+        }
       }
       if (shakaPlayerRef.current) {
         try {
           const stats = shakaPlayerRef.current.getStats();
-          if (stats && stats.streamBandwidth) {
-            setBitrateKbps(Math.round(stats.streamBandwidth / 1000));
-          } else if (stats && stats.estimatedBandwidth) {
-            setBitrateKbps(Math.round(stats.estimatedBandwidth / 1000));
+          const rawBw = stats?.streamBandwidth || stats?.estimatedBandwidth;
+          if (rawBw) {
+            const kbps = Math.round(rawBw / 1000);
+            if (Math.abs(kbps - lastBitrate) >= 50) {
+              lastBitrate = kbps;
+              setBitrateKbps(kbps);
+            }
           }
-          if (stats && stats.estimatedBandwidth && hasFirstFrameRef.current && videoRef.current && !videoRef.current.paused) {
+          if (stats?.estimatedBandwidth && hasFirstFrameRef.current && videoRef.current && !videoRef.current.paused) {
             persistAbrBandwidthEstimate(stats.estimatedBandwidth);
           }
         } catch {}
@@ -200,17 +210,21 @@ function persistAbrBandwidthEstimate(bps: number) {
         try {
           const bw = hlsPlayerRef.current.bandwidthEstimate;
           if (Number.isFinite(bw) && bw > 0) {
-            setBitrateKbps(Math.round(bw / 1000));
+            const kbps = Math.round(bw / 1000);
+            if (Math.abs(kbps - lastBitrate) >= 50) {
+              lastBitrate = kbps;
+              setBitrateKbps(kbps);
+            }
             if (hasFirstFrameRef.current && videoRef.current && !videoRef.current.paused) {
               persistAbrBandwidthEstimate(bw);
             }
           }
         } catch {}
       }
-    }, 2000);
+    }, 2500);
 
     return () => clearInterval(interval);
-  }, []);
+  }, [channel.streamFormat, channel.embedUrl]);
 
   // Only show mid-stream rebuffer badge if real playback stall persists >= 2.6s (never during background quality shifts)
   useEffect(() => {
@@ -325,6 +339,16 @@ function persistAbrBandwidthEstimate(bps: number) {
   const isEmbedded = channel.streamFormat === 'embed' || Boolean(channel.embedUrl);
   const embedSrc = (channel.embedUrl || (channel.streamFormat === 'embed' ? channel.streamUrl : '') || '').trim();
   const isMissingEmbed = channel.streamFormat === 'embed' && !embedSrc;
+  const [embedLoaded, setEmbedLoaded] = useState(false);
+
+  useEffect(() => {
+    setEmbedLoaded(false);
+    if (!embedSrc) return;
+    // Allow extra time on weak networks before hiding the loading overlay if onLoad delays
+    const fallbackMs = getNetworkSnapshot().isSlow ? 8500 : 4500;
+    const safetyTimer = setTimeout(() => setEmbedLoaded(true), fallbackMs);
+    return () => clearTimeout(safetyTimer);
+  }, [embedSrc]);
 
   // Token keeper only runs if using a temporary expiring azamtvltd host (permanent cdn77 never expires)
   useEffect(() => {
@@ -373,7 +397,7 @@ function persistAbrBandwidthEstimate(bps: number) {
     setNeedsUserTapToPlay(false);
     setErrorMessage(null);
     setIsBuffering(false);
-    prewarmChannelConnection(channel);
+    prewarmChannelConnection(channel, true);
 
     let earlyNudgeTimer: ReturnType<typeof setTimeout> | null = null;
     let fastProxyFailoverTimer: ReturnType<typeof setTimeout> | null = null;
@@ -595,6 +619,9 @@ function persistAbrBandwidthEstimate(bps: number) {
             }
           }
 
+          const net = getNetworkSnapshot();
+          const isLowNet = net.isSlow;
+
           player.configure({
             preferredAudioLanguage: selectedLanguage === 'en' ? 'en' : 'sw',
             drm: {
@@ -602,51 +629,51 @@ function persistAbrBandwidthEstimate(bps: number) {
               preferredKeySystems: ['org.w3.clearkey'],
               servers: {},
               retryParameters: {
-                maxAttempts: 2,
-                baseDelay: 150,
-                backoffFactor: 1.3
+                maxAttempts: isLowNet ? 3 : 2,
+                baseDelay: isLowNet ? 250 : 150,
+                backoffFactor: 1.4
               }
             },
             streaming: {
-              bufferingGoal: 18,
-              rebufferingGoal: 2.5,
-              bufferBehind: 20,
+              bufferingGoal: isLowNet ? 28 : 18,
+              rebufferingGoal: isLowNet ? 1.5 : 2.5,
+              bufferBehind: isLowNet ? 14 : 20,
               safeSeekOffset: 10,
               startAtSegmentBoundary: true,
               gapDetectionThreshold: 0.6,
               stallEnabled: true,
-              stallThreshold: 1.5,
+              stallThreshold: isLowNet ? 1.2 : 1.5,
               stallSkip: 0.25,
-              segmentPrefetchLimit: 2,
+              segmentPrefetchLimit: isLowNet ? 1 : 2,
               ignoreTextStreamFailures: true,
               retryParameters: {
-                maxAttempts: 3,
-                baseDelay: 250,
+                maxAttempts: isLowNet ? 5 : 3,
+                baseDelay: isLowNet ? 400 : 250,
                 backoffFactor: 1.5,
-                timeout: 9000
+                timeout: isLowNet ? 14000 : 9000
               }
             },
             manifest: {
               disableText: true,
-              defaultPresentationDelay: 12,
+              defaultPresentationDelay: isLowNet ? 16 : 12,
               dash: {
                 autoCorrectDrift: true,
                 ignoreMinBufferTime: true,
                 ignoreSuggestedPresentationDelay: false
               },
               retryParameters: {
-                maxAttempts: 3,
-                baseDelay: 250,
+                maxAttempts: isLowNet ? 5 : 3,
+                baseDelay: isLowNet ? 400 : 250,
                 backoffFactor: 1.5,
-                timeout: 9000
+                timeout: isLowNet ? 14000 : 9000
               }
             },
             abr: {
               enabled: selectedQuality === 'auto',
               defaultBandwidthEstimate: getBalancedStartBandwidthEstimate(),
-              switchInterval: 18,
-              bandwidthDowngradeTarget: 0.90,
-              bandwidthUpgradeTarget: 0.55
+              switchInterval: isLowNet ? 6 : 16,
+              bandwidthDowngradeTarget: isLowNet ? 0.95 : 0.90,
+              bandwidthUpgradeTarget: isLowNet ? 0.45 : 0.55
             }
           });
 
@@ -721,7 +748,7 @@ function persistAbrBandwidthEstimate(bps: number) {
             }
           }, 12000);
 
-          // Hard timeout prevents infinite 96% hang if upstream & proxy both fail
+          // Hard timeout adapts to network speed so weak connections aren't aborted mid-segment
           hardTimeoutTimer = setTimeout(() => {
             if (!isMounted || hasFirstFrameRef.current) return;
             if (videoRef.current && videoRef.current.readyState >= 2) {
@@ -731,7 +758,7 @@ function persistAbrBandwidthEstimate(bps: number) {
             clearWatchdogs();
             setIsBuffering(false);
             setErrorMessage('Mkondo umechelewesha majibu kutoka mtandaoni. Bofya Jaribu Tena.');
-          }, 20000);
+          }, isLowNet ? 28000 : 20000);
 
           player.addEventListener('adaptation', () => {
             advanceProgress(72);
@@ -936,6 +963,9 @@ function persistAbrBandwidthEstimate(bps: number) {
           targetUrl = `/api/proxy-stream?url=${encodeURIComponent(targetUrl)}&app=nelitv`;
         }
 
+        const hlsNet = getNetworkSnapshot();
+        const isHlsLowNet = hlsNet.isSlow;
+
         hardTimeoutTimer = setTimeout(() => {
           if (!isMounted || hasFirstFrameRef.current) return;
           if (videoRef.current && videoRef.current.readyState >= 2) {
@@ -945,7 +975,7 @@ function persistAbrBandwidthEstimate(bps: number) {
           clearWatchdogs();
           setIsBuffering(false);
           setErrorMessage('Mkondo umechelewesha majibu kutoka mtandaoni. Bofya Jaribu Tena.');
-        }, 16000);
+        }, isHlsLowNet ? 24000 : 16000);
 
         if (Hls.isSupported()) {
           let hlsNetworkRetries = 0;
@@ -954,25 +984,26 @@ function persistAbrBandwidthEstimate(bps: number) {
 
           const hls = new Hls({
             enableWorker: true,
-            startLevel: -1,
+            startLevel: isHlsLowNet ? 0 : -1,
             abrEwmaDefaultEstimate: getBalancedStartBandwidthEstimate(),
-            abrEwmaSlowLive: 9.0,
-            abrEwmaFastLive: 4.5,
+            abrEwmaSlowLive: isHlsLowNet ? 6.0 : 9.0,
+            abrEwmaFastLive: isHlsLowNet ? 2.5 : 4.5,
             abrMaxWithRealBitrate: true,
-            maxBufferLength: 20,
-            maxMaxBufferLength: 36,
-            liveSyncDurationCount: 3,
-            liveMaxLatencyDurationCount: 8,
+            maxBufferLength: isHlsLowNet ? 32 : 20,
+            maxMaxBufferLength: isHlsLowNet ? 48 : 36,
+            liveSyncDurationCount: isHlsLowNet ? 4 : 3,
+            liveMaxLatencyDurationCount: isHlsLowNet ? 10 : 8,
             lowLatencyMode: false,
-            backBufferLength: 12,
+            backBufferLength: isHlsLowNet ? 8 : 12,
             autoStartLoad: true,
-            capLevelToPlayerSize: false,
-            abrBandWidthFactor: 0.85,
-            abrBandWidthUpFactor: 0.52,
-            manifestLoadingTimeOut: 7500,
-            manifestLoadingMaxRetry: 2,
-            fragLoadingTimeOut: 8500,
-            fragLoadingMaxRetry: 2,
+            capLevelToPlayerSize: true,
+            abrBandWidthFactor: isHlsLowNet ? 0.72 : 0.85,
+            abrBandWidthUpFactor: isHlsLowNet ? 0.42 : 0.52,
+            manifestLoadingTimeOut: isHlsLowNet ? 12000 : 7500,
+            manifestLoadingMaxRetry: isHlsLowNet ? 4 : 2,
+            fragLoadingTimeOut: isHlsLowNet ? 14000 : 8500,
+            fragLoadingMaxRetry: isHlsLowNet ? 4 : 2,
+            fragLoadingRetryDelay: 800,
           });
           hlsPlayerRef.current = hls;
 
@@ -981,19 +1012,24 @@ function persistAbrBandwidthEstimate(bps: number) {
 
           hls.on(Hls.Events.MANIFEST_PARSED, async () => {
             if (!isMounted) return;
-            // Start at balanced ~480p level while keeping Auto ABR active (prevents 240p->480p->720p ladder jumps)
+            // Start low on weak/Data-Saver links, or balanced ~480p on good networks while keeping Auto ABR active
             try {
-              if (selectedQuality === 'auto' && hls.levels && hls.levels.length > 2) {
-                let bestNormalIdx = Math.floor(hls.levels.length / 2);
-                let bestDiff = 99999;
-                hls.levels.forEach((lvl: any, idx: number) => {
-                  const diff = Math.abs((lvl.height || 0) - 480);
-                  if (lvl.height && diff < bestDiff) {
-                    bestDiff = diff;
-                    bestNormalIdx = idx;
-                  }
-                });
-                hls.nextAutoLevel = bestNormalIdx;
+              if (selectedQuality === 'auto' && hls.levels && hls.levels.length > 1) {
+                if (hlsNet.isVerySlow || hlsNet.saveData) {
+                  hls.nextAutoLevel = 0;
+                } else {
+                  const targetStartHeight = isHlsLowNet ? 360 : 480;
+                  let bestNormalIdx = Math.floor(hls.levels.length / 2);
+                  let bestDiff = 99999;
+                  hls.levels.forEach((lvl: any, idx: number) => {
+                    const diff = Math.abs((lvl.height || 0) - targetStartHeight);
+                    if (lvl.height && diff < bestDiff) {
+                      bestDiff = diff;
+                      bestNormalIdx = idx;
+                    }
+                  });
+                  hls.nextAutoLevel = bestNormalIdx;
+                }
               }
             } catch {}
             advanceProgress(58);
@@ -1115,7 +1151,7 @@ function persistAbrBandwidthEstimate(bps: number) {
           clearWatchdogs();
           setIsBuffering(false);
           setErrorMessage('Mkondo umechelewesha majibu kutoka mtandaoni. Bofya Jaribu Tena.');
-        }, 16000);
+        }, getNetworkSnapshot().isSlow ? 24000 : 16000);
 
         video.src = targetUrl;
         video.onloadeddata = async () => {
@@ -1145,7 +1181,7 @@ function persistAbrBandwidthEstimate(bps: number) {
       isMounted = false;
       void cleanup();
     };
-  }, [channel.id, retryCount]);
+  }, [channel.id, retryCount, embedSrc]);
 
   // Video frame & buffering state listeners (clears loading immediately on first frame)
   useEffect(() => {
@@ -1203,6 +1239,57 @@ function persistAbrBandwidthEstimate(bps: number) {
       video.removeEventListener('timeupdate', handleTimeUpdate);
     };
   }, [isPaywallTriggered, channel.id]);
+
+  // Live mid-stream adaptation: if signal drops/recovers while in Auto mode, retune ABR & buffer immediately
+  useEffect(() => {
+    if (isEmbedded || selectedQuality !== 'auto' || networkProfile.isOffline) return;
+    const isLowNet = networkProfile.isSlow;
+
+    if (shakaPlayerRef.current) {
+      try {
+        shakaPlayerRef.current.configure({
+          streaming: {
+            bufferingGoal: isLowNet ? 28 : 18,
+            rebufferingGoal: isLowNet ? 1.5 : 2.5,
+            segmentPrefetchLimit: isLowNet ? 1 : 2,
+            stallThreshold: isLowNet ? 1.2 : 1.5,
+          },
+          abr: {
+            enabled: true,
+            switchInterval: isLowNet ? 5 : 16,
+            bandwidthDowngradeTarget: isLowNet ? 0.95 : 0.90,
+            bandwidthUpgradeTarget: isLowNet ? 0.45 : 0.55,
+          },
+        });
+        if (isLowNet) {
+          const tracks = shakaPlayerRef.current.getVariantTracks?.() || [];
+          const capHeight = networkProfile.isVerySlow || networkProfile.saveData ? 240 : 360;
+          const active = tracks.find((t: any) => t.active);
+          if (active && active.height > capHeight) {
+            const lower = tracks
+              .filter((t: any) => t.height && t.height <= capHeight)
+              .sort((a: any, b: any) => (b.height || 0) - (a.height || 0))[0];
+            if (lower) {
+              shakaPlayerRef.current.selectVariantTrack(lower, /* clearBuffer */ false);
+            }
+          }
+        }
+      } catch {}
+    } else if (hlsPlayerRef.current) {
+      try {
+        const hls = hlsPlayerRef.current;
+        hls.config.abrBandWidthFactor = isLowNet ? 0.72 : 0.85;
+        hls.config.abrBandWidthUpFactor = isLowNet ? 0.42 : 0.52;
+        hls.config.maxBufferLength = isLowNet ? 32 : 20;
+        if (isLowNet && hls.levels && hls.levels.length > 1) {
+          const targetCap = networkProfile.isVerySlow || networkProfile.saveData ? 0 : Math.min(1, hls.levels.length - 1);
+          if (hls.currentLevel > targetCap) {
+            hls.nextAutoLevel = targetCap;
+          }
+        }
+      } catch {}
+    }
+  }, [isEmbedded, selectedQuality, networkProfile.isOffline, networkProfile.isSlow, networkProfile.isVerySlow, networkProfile.saveData]);
 
   // Quality Switcher with Automatic Internet Adaptation (Optimized for Tanzania Networks)
   const handleSelectQuality = (q: QualityOption) => {
@@ -1521,21 +1608,23 @@ function persistAbrBandwidthEstimate(bps: number) {
 
     window.addEventListener('online', handleWindowOnline);
 
-    // Watchdog: If online and stream paused unexpectedly, auto-resume
+    // Watchdog: If online and stream paused unexpectedly, auto-resume (never fight user pause or embeds)
     const watchdog = setInterval(() => {
+      if (isEmbedded || isUserPaused) return;
       if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       if (isOffline) return;
       const video = videoRef.current;
-      if (video && video.paused && !channel.streamFormat?.includes('embed') && !channel.embedUrl) {
+      if (video && video.paused) {
         attemptAutoPlay();
       }
-    }, 4000);
+    }, 5000);
 
     return () => {
       window.removeEventListener('online', handleWindowOnline);
       clearInterval(watchdog);
     };
-  }, [isOffline, channel]);
+  }, [isOffline, isEmbedded, isUserPaused, channel.id]);
 
   // Gentle stall recovery: only nudge active player after 14s of true freeze (readyState < 3 & empty buffer)
   // without forcibly reloading working direct CDN streams onto nelitv.online proxy on slow user networks.
@@ -1560,7 +1649,7 @@ function persistAbrBandwidthEstimate(bps: number) {
           hlsPlayerRef.current.startLoad(-1);
         } catch {}
       }
-    }, 14000);
+    }, 6500);
 
     return () => clearTimeout(midStallTimer);
   }, [hasFirstFrame, isBuffering, isOffline, errorMessage, isUserPaused, isEmbedded]);
@@ -1738,14 +1827,36 @@ function persistAbrBandwidthEstimate(bps: number) {
       {/* HTML5 Video Element or Embedded Iframe */}
       {isEmbedded ? (
         embedSrc ? (
-          <iframe
-            src={embedSrc}
-            className="w-full h-full border-0 object-contain bg-black pointer-events-auto"
-            allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
-            allowFullScreen
-            scrolling="no"
-            title={channel.name}
-          />
+          <div className="relative w-full h-full bg-black">
+            {!embedLoaded && (
+              <div className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-[#0a0f1a]">
+                {channel.thumbnailUrl && (
+                  <img
+                    src={channel.thumbnailUrl}
+                    alt=""
+                    referrerPolicy="no-referrer"
+                    className="w-16 h-16 rounded-2xl object-contain bg-white/5 p-2 border border-white/10"
+                  />
+                )}
+                <div className="w-6 h-6 rounded-full border-2 border-white/20 border-t-[#1ce783] animate-spin" />
+                <p className="text-xs font-medium text-slate-300">Inafungua {channel.name}...</p>
+                {networkProfile.isSlow && !networkProfile.isOffline && (
+                  <p className="text-[11px] text-amber-300/90">Mtandao uko chini — inapakia taratibu</p>
+                )}
+              </div>
+            )}
+            <iframe
+              key={embedSrc}
+              src={embedSrc}
+              onLoad={() => setEmbedLoaded(true)}
+              loading="eager"
+              className="w-full h-full border-0 object-contain bg-black pointer-events-auto"
+              allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
+              allowFullScreen
+              scrolling="no"
+              title={channel.name}
+            />
+          </div>
         ) : (
           <div className="w-full h-full flex flex-col items-center justify-center bg-[#0b0e14] text-center px-6 gap-3">
             {channel.thumbnailUrl && (
@@ -1781,7 +1892,7 @@ function persistAbrBandwidthEstimate(bps: number) {
                   src={channel.thumbnailUrl}
                   alt=""
                   referrerPolicy="no-referrer"
-                  className="absolute inset-0 w-full h-full object-cover opacity-20 blur-2xl scale-110"
+                  className="absolute inset-0 w-full h-full object-cover opacity-20 blur-md scale-105"
                 />
               )}
               <div className="absolute inset-0 bg-gradient-to-t from-[#060911]/95 via-[#0a0f1a]/60 to-[#060911]/85" />
@@ -1813,6 +1924,11 @@ function persistAbrBandwidthEstimate(bps: number) {
                       style={{ width: `${loadPercent}%` }}
                     />
                   </div>
+                  {networkProfile.isSlow && !networkProfile.isOffline && (
+                    <p className="text-center text-[10px] text-amber-300/90 pt-0.5">
+                      Mtandao uko chini — tunashusha ubora kiotomatiki ili isikatike
+                    </p>
+                  )}
                 </div>
               </div>
               {/* Top synced hairline progress bar */}

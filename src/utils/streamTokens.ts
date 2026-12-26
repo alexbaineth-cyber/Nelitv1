@@ -1,5 +1,6 @@
 import { Channel, updateGlobalAzamToken } from '../data/channels.ts';
 import { getAppAuthHeaders } from './apiAuth.ts';
+import { getNetworkSnapshot } from '../hooks/useNetworkProfile.ts';
 
 export interface CdnTokenData {
   token: string;
@@ -264,12 +265,24 @@ export async function recoverAlternateCdnToken(failedProvider?: string): Promise
   return createPermanentCdnRecord();
 }
 
-/** Quietly preconnect to channel CDN origin & warm token in background on hover/focus */
-export function prewarmChannelConnection(channel: Channel): void {
-  warmLiveCdnToken();
-  if (typeof document === 'undefined' || !channel?.streamUrl) return;
+/** Quietly preconnect to channel origin on hover/focus (skips speculative calls on slow/offline/Save-Data networks) */
+export function prewarmChannelConnection(channel: Channel, force = false): void {
+  if (typeof document === 'undefined' || !channel) return;
+  const net = getNetworkSnapshot();
+  if (net.isOffline) return;
+  if (!force && (net.saveData || net.isVerySlow)) return;
+
+  const isEmbed = channel.streamFormat === 'embed' || Boolean(channel.embedUrl);
+  const targetUrl = isEmbed ? (channel.embedUrl || channel.streamUrl) : channel.streamUrl;
+
+  if (!isEmbed && (!net.isSlow || force)) {
+    warmLiveCdnToken();
+  }
+  if (!targetUrl) return;
+
   try {
-    const origins = new Set<string>([PERMANENT_CDN_HOST, new URL(channel.streamUrl).origin]);
+    const targetOrigin = new URL(targetUrl).origin;
+    const origins = isEmbed || net.isSlow ? new Set<string>([targetOrigin]) : new Set<string>([PERMANENT_CDN_HOST, targetOrigin]);
     origins.forEach((origin) => {
       if (!prewarmedOrigins.has(origin)) {
         prewarmedOrigins.add(origin);
@@ -283,14 +296,19 @@ export function prewarmChannelConnection(channel: Channel): void {
   } catch {}
 }
 
-/** Keep CDN token/host state synced in background without hammering serverless origin */
+/** Keep CDN token/host state synced in background without hammering serverless origin or slow links */
 export function warmLiveCdnToken(): void {
+  const net = getNetworkSnapshot();
+  if (net.isOffline || net.saveData || net.isVerySlow) return;
+
   if (!inMemoryToken?.cdnHost?.includes('cdn77.org')) {
     getLiveCdnToken(false).catch(() => {});
   }
   if (!keeperStarted && typeof window !== 'undefined') {
     keeperStarted = true;
     setInterval(() => {
+      const currentNet = getNetworkSnapshot();
+      if (currentNet.isOffline || currentNet.saveData || currentNet.isVerySlow) return;
       if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
       if (inMemoryToken?.cdnHost?.includes('cdn77.org') && Date.now() - lastFetchTime < TOKEN_CACHE_DURATION) {
         return;

@@ -20,6 +20,7 @@ import {
 import {
   getBaynithEmbedSnapshot,
   getSyncedBaynithEmbedUrl,
+  startBaynithEmbedSync,
   syncBaynithEmbedCatalog
 } from './src/server/baynithEmbedSync.ts';
 import {
@@ -925,8 +926,9 @@ if (!IS_SERVERLESS) {
     void triggerBackgroundTokenRefresh('').catch(() => {});
   }, TOKEN_SOFT_TTL_MS);
 
-  // Start 24/7 Channel Health Guardian & Neli AI Knowledge Sync (Channels + Firebase Movies)
+  // Start 24/7 Channel Health Guardian, Baynith Embed Sync & Neli AI Knowledge Sync
   channelHealthGuardian.start();
+  startBaynithEmbedSync();
   neliAiKnowledge.start();
 }
 

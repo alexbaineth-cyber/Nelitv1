@@ -498,6 +498,7 @@ const ChannelCard: React.FC<ChannelCardProps> = ({
           alt={channel.name}
           referrerPolicy="no-referrer"
           loading="lazy"
+          decoding="async"
           className="max-h-12 sm:max-h-14 max-w-[120px] object-contain"
           onError={(e) => {
             (e.target as HTMLElement).style.display = 'none';

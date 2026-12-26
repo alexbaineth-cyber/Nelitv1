@@ -3,25 +3,26 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, lazy, Suspense } from 'react';
 import { AuthProvider, useAuth } from './context/AuthContext.tsx';
 import { CHANNELS_DATA, Channel } from './data/channels.ts';
 import { findChannelFromRoute, getChannelRouteSlug } from './utils/channelRoute.ts';
-import { warmLiveCdnToken } from './utils/streamTokens.ts';
+import { getNetworkSnapshot } from './hooks/useNetworkProfile.ts';
 import { Navbar } from './components/Navbar.tsx';
 import { HomePage } from './pages/HomePage.tsx';
-import { WatchPage } from './pages/WatchPage.tsx';
-import { SearchPage } from './pages/SearchPage.tsx';
-import { AccountPage } from './pages/AccountPage.tsx';
-import { AboutPage } from './pages/AboutPage.tsx';
-import { DmcaPage } from './pages/DmcaPage.tsx';
-import { TermsPage } from './pages/TermsPage.tsx';
-import { ContactPage } from './pages/ContactPage.tsx';
-import { ApiPortalPage } from './pages/ApiPortalPage.tsx';
-import { EmbedStudioPage } from './pages/EmbedStudioPage.tsx';
-import { NeliAiCenterPage } from './pages/NeliAiCenterPage.tsx';
-import { EmbedPlayerView } from './components/EmbedPlayerView.tsx';
-import { MobileApkLandingView } from './components/MobileApkLandingView.tsx';
+
+const WatchPage = lazy(() => import('./pages/WatchPage.tsx').then((m) => ({ default: m.WatchPage })));
+const SearchPage = lazy(() => import('./pages/SearchPage.tsx').then((m) => ({ default: m.SearchPage })));
+const AccountPage = lazy(() => import('./pages/AccountPage.tsx').then((m) => ({ default: m.AccountPage })));
+const AboutPage = lazy(() => import('./pages/AboutPage.tsx').then((m) => ({ default: m.AboutPage })));
+const DmcaPage = lazy(() => import('./pages/DmcaPage.tsx').then((m) => ({ default: m.DmcaPage })));
+const TermsPage = lazy(() => import('./pages/TermsPage.tsx').then((m) => ({ default: m.TermsPage })));
+const ContactPage = lazy(() => import('./pages/ContactPage.tsx').then((m) => ({ default: m.ContactPage })));
+const ApiPortalPage = lazy(() => import('./pages/ApiPortalPage.tsx').then((m) => ({ default: m.ApiPortalPage })));
+const EmbedStudioPage = lazy(() => import('./pages/EmbedStudioPage.tsx').then((m) => ({ default: m.EmbedStudioPage })));
+const NeliAiCenterPage = lazy(() => import('./pages/NeliAiCenterPage.tsx').then((m) => ({ default: m.NeliAiCenterPage })));
+const EmbedPlayerView = lazy(() => import('./components/EmbedPlayerView.tsx').then((m) => ({ default: m.EmbedPlayerView })));
+const MobileApkLandingView = lazy(() => import('./components/MobileApkLandingView.tsx').then((m) => ({ default: m.MobileApkLandingView })));
 import { DownloadAppModal } from './components/DownloadAppModal.tsx';
 import { LoginModal } from './components/LoginModal.tsx';
 import { PrivacyPolicyModal } from './components/PrivacyPolicyModal.tsx';
@@ -136,52 +137,108 @@ function MainApp() {
     }
   });
 
-  const [offlineIds, setOfflineIds] = useState<Set<string>>(() => new Set());
-  const [proxyPreferredIds, setProxyPreferredIds] = useState<Set<string>>(() => new Set());
-  const [syncedEmbeds, setSyncedEmbeds] = useState<Record<string, string>>({});
+  const readCachedRuntime = <T,>(key: string, fallback: T): T => {
+    try {
+      const raw = localStorage.getItem(key);
+      return raw ? (JSON.parse(raw) as T) : fallback;
+    } catch {
+      return fallback;
+    }
+  };
 
-  useEffect(() => {
-    warmLiveCdnToken();
-  }, []);
+  const [offlineIds, setOfflineIds] = useState<Set<string>>(
+    () => new Set(readCachedRuntime<string[]>('nelitv_cache_offline_ids', []))
+  );
+  const [proxyPreferredIds, setProxyPreferredIds] = useState<Set<string>>(
+    () => new Set(readCachedRuntime<string[]>('nelitv_cache_proxy_ids', []))
+  );
+  const [syncedEmbeds, setSyncedEmbeds] = useState<Record<string, string>>(
+    () => readCachedRuntime<Record<string, string>>('nelitv_cache_embeds', {})
+  );
+  const [extraEmbedChannels, setExtraEmbedChannels] = useState<Channel[]>(
+    () => readCachedRuntime<Channel[]>('nelitv_cache_extra_embeds', [])
+  );
 
   useEffect(() => {
     let active = true;
+    let pollTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const fetchJsonWithTimeout = async (url: string, timeoutMs: number) => {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        const resp = await fetch(url, { signal: controller.signal });
+        if (!resp.ok) return null;
+        return await resp.json();
+      } catch {
+        return null;
+      } finally {
+        clearTimeout(timer);
+      }
+    };
+
     const syncHealth = async () => {
-      if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+      const net = getNetworkSnapshot();
+      if (net.isOffline) return;
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
-      try {
-        const resp = await fetch('/api/channels/health');
-        if (!resp.ok) return;
-        const data = await resp.json();
-        if (!active || !data?.success) return;
-        if (Array.isArray(data.offlineIds)) {
-          setOfflineIds(new Set(data.offlineIds));
-        }
-        if (Array.isArray(data.proxyPreferredIds)) {
-          setProxyPreferredIds(new Set(data.proxyPreferredIds));
-        }
-      } catch {}
+      const data = await fetchJsonWithTimeout('/api/channels/health', net.isSlow ? 10000 : 6000);
+      if (!active || !data?.success) return;
+      if (Array.isArray(data.offlineIds)) {
+        setOfflineIds(new Set(data.offlineIds));
+        try { localStorage.setItem('nelitv_cache_offline_ids', JSON.stringify(data.offlineIds)); } catch {}
+      }
+      if (Array.isArray(data.proxyPreferredIds)) {
+        setProxyPreferredIds(new Set(data.proxyPreferredIds));
+        try { localStorage.setItem('nelitv_cache_proxy_ids', JSON.stringify(data.proxyPreferredIds)); } catch {}
+      }
     };
+
     const syncEmbeds = async () => {
-      if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+      const net = getNetworkSnapshot();
+      if (net.isOffline) return;
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
-      try {
-        const resp = await fetch('/api/channels/embeds');
-        if (!resp.ok) return;
-        const data = await resp.json();
-        if (!active || !data?.success || !data.embeds || typeof data.embeds !== 'object') return;
-        setSyncedEmbeds(data.embeds as Record<string, string>);
-      } catch {}
+      const data = await fetchJsonWithTimeout('/api/channels/embeds', net.isSlow ? 10000 : 6000);
+      if (!active || !data?.success || !data.embeds || typeof data.embeds !== 'object') return;
+      setSyncedEmbeds(data.embeds as Record<string, string>);
+      try { localStorage.setItem('nelitv_cache_embeds', JSON.stringify(data.embeds)); } catch {}
+      if (Array.isArray(data.extraChannels)) {
+        setExtraEmbedChannels(data.extraChannels as Channel[]);
+        try { localStorage.setItem('nelitv_cache_extra_embeds', JSON.stringify(data.extraChannels)); } catch {}
+      }
     };
-    void syncHealth();
-    void syncEmbeds();
-    const timer = setInterval(() => {
+
+    const scheduleNextPoll = () => {
+      if (!active) return;
+      const net = getNetworkSnapshot();
+      // Poll less often on 3G; skip polling on Save-Data/2G/offline until user reconnects
+      const delayMs = net.isSlow ? 600_000 : 300_000;
+      pollTimer = setTimeout(() => {
+        const current = getNetworkSnapshot();
+        if (!current.isOffline && !current.saveData && !current.isVerySlow) {
+          void syncHealth();
+          void syncEmbeds();
+        }
+        scheduleNextPoll();
+      }, delayMs);
+    };
+
+    const handleOnline = () => {
       void syncHealth();
       void syncEmbeds();
-    }, 300_000);
+    };
+
+    const initialNet = getNetworkSnapshot();
+    if (!initialNet.isOffline && !initialNet.saveData) {
+      void syncHealth();
+      void syncEmbeds();
+    }
+    scheduleNextPoll();
+    window.addEventListener('online', handleOnline);
+
     return () => {
       active = false;
-      clearInterval(timer);
+      if (pollTimer) clearTimeout(pollTimer);
+      window.removeEventListener('online', handleOnline);
     };
   }, []);
 
@@ -209,8 +266,11 @@ function MainApp() {
   const healthyChannels = useMemo<Channel[]>(() => {
     const annotated = CHANNELS_DATA.map(applyChannelRuntimeState);
     const filtered = annotated.filter((ch) => ch.isOnline !== false);
-    return filtered.length > 0 ? filtered : annotated;
-  }, [applyChannelRuntimeState]);
+    const baseList = filtered.length > 0 ? filtered : annotated;
+    const existingIds = new Set(baseList.map((ch) => ch.id));
+    const extras = extraEmbedChannels.filter((ch) => !existingIds.has(ch.id));
+    return extras.length > 0 ? [...baseList, ...extras] : baseList;
+  }, [applyChannelRuntimeState, extraEmbedChannels]);
 
   const resolvedSelectedChannel = useMemo<Channel>(() => {
     const base = selectedChannel || healthyChannels[0] || CHANNELS_DATA[0];
@@ -312,17 +372,23 @@ function MainApp() {
 
   // Isolated full-bleed embed player (no nav, no ads)
   if (activeTab === 'embed-player' && selectedChannel) {
-    return <EmbedPlayerView channel={selectedChannel} />;
+    return (
+      <Suspense fallback={<div className="min-h-screen bg-[#050611]" />}>
+        <EmbedPlayerView channel={selectedChannel} />
+      </Suspense>
+    );
   }
 
   // Dedicated mobile APK download landing page (/download or /apk)
   if (activeTab === 'download') {
     return (
       <div className="min-h-screen bg-[#050611] text-slate-100">
-        <MobileApkLandingView
-          onContinueInBrowser={() => navigateToTab('home')}
-          onOpenPrivacyPolicy={() => setPrivacyModalOpen(true)}
-        />
+        <Suspense fallback={<div className="min-h-screen bg-[#050611]" />}>
+          <MobileApkLandingView
+            onContinueInBrowser={() => navigateToTab('home')}
+            onOpenPrivacyPolicy={() => setPrivacyModalOpen(true)}
+          />
+        </Suspense>
         <PrivacyPolicyModal
           isOpen={isPrivacyModalOpen}
           onClose={() => setPrivacyModalOpen(false)}
@@ -345,6 +411,13 @@ function MainApp() {
       />
 
       <main className="flex-1">
+        <Suspense
+          fallback={
+            <div className="min-h-[60vh] flex items-center justify-center">
+              <div className="w-7 h-7 rounded-full border-2 border-white/15 border-t-[#1ce783] animate-spin" />
+            </div>
+          }
+        >
         {activeTab === 'home' && (
           <HomePage
             channels={healthyChannels}
@@ -430,6 +503,7 @@ function MainApp() {
         {activeTab === 'neli-ai' && (
           <NeliAiCenterPage onBack={() => navigateToTab('home')} />
         )}
+        </Suspense>
       </main>
 
       {/* Clean Footer Navigation for Legal, Privacy & Tools */}
