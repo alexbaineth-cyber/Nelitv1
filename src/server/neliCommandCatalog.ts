@@ -460,24 +460,24 @@ const APP_INTENT_RULES: AppIntentRule[] = [
       'kifurushi changu kimeisha lini',
       'vip bila login',
       'how to renew vip',
-      'siku mbili elfu moja',
+      'siku moja elfu moja',
       'wiki moja elfu tatu',
       'mwezi mmoja elfu kumi'
     ],
     patterns: [
-      /\b(vip|premium|kifurushi|vifurushi|malipo|lipia|nalipia|nalipiaje|bei|gharama|mpesa|m-pesa|tigopesa|tigo pesa|mixx|airtel money|halopesa|harakapay|subscription|renew|ongeza muda|siku 2|wiki 1|mwezi 1)\b/i
+      /\b(vip|premium|kifurushi|vifurushi|malipo|lipia|nalipia|nalipiaje|bei|gharama|mpesa|m-pesa|tigopesa|tigo pesa|mixx|airtel money|halopesa|harakapay|subscription|renew|ongeza muda|siku 1|siku 2|wiki 1|mwezi 1)\b/i
     ],
     buildMatch: () => ({
       actionType: 'OPEN_PREMIUM',
-      deepLinkPath: '/account',
+      deepLinkPath: '/premium',
       targetId: 'vip_plans',
       targetName: 'NeliTv VIP',
-      replySw: `Vifurushi vya NeliTv VIP (M-Pesa, Mixx/Tigo Pesa, Airtel Money, HaloPesa bila kulazimika ku-login): ${VIFURUSHI_PLANS.map((p) => `${p.name} TSh ${p.priceTsh.toLocaleString()}`).join(', ')}. Malipo yanathibitishwa kiotomatiki kwenye Web na Android App.`,
-      replyEn: `NeliTv VIP plans via Mobile Money (no login required): ${VIFURUSHI_PLANS.map((p) => `${p.name} TSh ${p.priceTsh.toLocaleString()}`).join(', ')}. Syncs automatically across Web and Android App.`,
-      speechEn: 'NeliTv VIP plans start at 1,000 shillings for 2 days via Mobile Money with no login required.',
-      tvReplySw: 'Kwenye Smart TV hutakiwi kulipa! NeliTv Smart TV ni bure kabisa asilimia mia moja.',
-      tvReplyEn: 'On Smart TV you never pay! NeliTv Smart TV mode is 100 percent free.',
-      tvSpeechEn: 'NeliTv on Smart TV is completely free with no payment needed.'
+      replySw: `Vifurushi vya NeliTv VIP kupitia HarakaPay (M-Pesa, Mixx/Tigo Pesa, Airtel Money, HaloPesa) vinafungua chaneli zote na kuondoa matangazo yote: ${VIFURUSHI_PLANS.map((p) => `${p.name} TSh ${p.priceTsh.toLocaleString()}`).join(', ')}.`,
+      replyEn: `NeliTv VIP plans via HarakaPay Mobile Money unlock all channels and remove all ads: ${VIFURUSHI_PLANS.map((p) => `${p.name} TSh ${p.priceTsh.toLocaleString()}`).join(', ')}.`,
+      speechEn: 'NeliTv VIP plans start at 1,000 shillings for 1 day via HarakaPay Mobile Money, unlocking all channels and removing all ads.',
+      tvReplySw: 'Vifurushi vya NeliTv VIP vinaanzia shilingi elfu moja kwa siku moja bila matangazo.',
+      tvReplyEn: 'NeliTv VIP plans start at 1,000 shillings per day with zero ads.',
+      tvSpeechEn: 'NeliTv VIP plans start at 1,000 shillings per day with zero ads.'
     })
   },
   {

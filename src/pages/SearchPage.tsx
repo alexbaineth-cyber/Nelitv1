@@ -1,6 +1,8 @@
 import React, { useState, useMemo } from 'react';
 import { Channel, CHANNELS_DATA } from '../data/channels.ts';
-import { Search, X, Tv, Eye, Play, Radio } from 'lucide-react';
+import { Search, X, Tv, Eye, Play, Radio, Lock } from 'lucide-react';
+import { useAuth } from '../context/AuthContext.tsx';
+import { isChannelLocked } from '../utils/channelAccess.ts';
 
 interface SearchPageProps {
   channels?: Channel[];
@@ -11,6 +13,7 @@ export const SearchPage: React.FC<SearchPageProps> = ({
   channels = CHANNELS_DATA,
   onSelectChannel
 }) => {
+  const { hasActiveSubscription } = useAuth();
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [selectedLanguage, setSelectedLanguage] = useState<string>('all');
@@ -155,12 +158,29 @@ export const SearchPage: React.FC<SearchPageProps> = ({
                 return (
                   <React.Fragment key={`search-chunk-${chunkIdx}`}>
                     <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3.5 sm:gap-4">
-                      {chunk.map((channel) => (
+                      {chunk.map((channel) => {
+                        const locked = isChannelLocked(channel, hasActiveSubscription);
+                        return (
                         <button
                           key={channel.id}
                           onClick={() => onSelectChannel(channel)}
-                          className="group relative aspect-[16/10] w-full rounded-xl overflow-hidden text-left border border-white/[0.08] hover:border-white/30 transition-transform duration-150 hover:scale-[1.03] cursor-pointer bg-[#141923]"
+                          className={`group relative aspect-[16/10] w-full rounded-xl overflow-hidden text-left border transition-transform duration-150 hover:scale-[1.03] cursor-pointer bg-[#141923] ${
+                            locked ? 'border-amber-400/20 hover:border-amber-400/50' : 'border-white/[0.08] hover:border-white/30'
+                          }`}
                         >
+                          <div className="absolute top-2 right-2 z-20 pointer-events-none">
+                            {locked ? (
+                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-black/75 border border-amber-400/40 text-amber-300 text-[10px] font-bold">
+                                <Lock className="w-2.5 h-2.5" />
+                                <span>VIP</span>
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-[#1ce783]/20 border border-[#1ce783]/40 text-[#1ce783] text-[10px] font-bold">
+                                BURE
+                              </span>
+                            )}
+                          </div>
+
                           <div className="relative z-10 h-full w-full flex items-center justify-center p-4 pb-10 bg-gradient-to-b from-[#1a2130] to-[#11151f]">
                             {channel.thumbnailUrl ? (
                               <img
@@ -178,9 +198,11 @@ export const SearchPage: React.FC<SearchPageProps> = ({
                             )}
                           </div>
 
-                          <div className="absolute inset-0 z-20 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity bg-black/35">
-                            <div className="w-9 h-9 rounded-full bg-white text-[#0b0e14] flex items-center justify-center shadow">
-                              <Play className="w-4 h-4 fill-[#0b0e14] ml-0.5" />
+                          <div className="absolute inset-0 z-20 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity bg-black/40">
+                            <div className={`w-9 h-9 rounded-full flex items-center justify-center shadow ${
+                              locked ? 'bg-amber-400 text-[#0b0e14]' : 'bg-white text-[#0b0e14]'
+                            }`}>
+                              {locked ? <Lock className="w-4 h-4" /> : <Play className="w-4 h-4 fill-[#0b0e14] ml-0.5" />}
                             </div>
                           </div>
 
@@ -190,8 +212,8 @@ export const SearchPage: React.FC<SearchPageProps> = ({
                             </h4>
                             <div className="mt-0.5 flex items-center justify-between text-[10px] text-slate-400">
                               <span className="flex items-center gap-1">
-                                <span className="w-1.5 h-1.5 rounded-full bg-[#1ce783]" />
-                                Live
+                                <span className={`w-1.5 h-1.5 rounded-full ${locked ? 'bg-amber-400' : 'bg-[#1ce783]'}`} />
+                                {locked ? 'VIP' : 'Live'}
                               </span>
                               <span className="inline-flex items-center gap-1 tabular-nums">
                                 <Eye className="w-3 h-3" />
@@ -200,7 +222,8 @@ export const SearchPage: React.FC<SearchPageProps> = ({
                             </div>
                           </div>
                         </button>
-                      ))}
+                      );
+                      })}
                     </div>
 
                   </React.Fragment>

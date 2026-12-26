@@ -1,5 +1,6 @@
 import React from 'react';
 import { AdsterraResponsiveBanner } from './AdsterraAds.tsx';
+import { useAuth } from '../context/AuthContext.tsx';
 
 export const ADS_ENABLED = true;
 
@@ -11,14 +12,14 @@ interface AdBannerProps {
 
 /**
  * Responsive Adsterra Leaderboard Banner (728x90 / 468x60 / 320x50)
- * Automatically adapts to desktop, tablet, and mobile viewports and
- * auto-collapses completely when no ad fills.
+ * Automatically hidden for paid VIP subscribers (Ad-Free).
  */
 export const AdBanner: React.FC<AdBannerProps> = ({
   className = '',
   mode = 'full',
 }) => {
-  if (!ADS_ENABLED) {
+  const { isAdFree } = useAuth();
+  if (!ADS_ENABLED || isAdFree) {
     return null;
   }
 

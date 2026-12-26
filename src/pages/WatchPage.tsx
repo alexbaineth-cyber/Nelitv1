@@ -3,10 +3,11 @@ import { Channel, CHANNELS_DATA } from '../data/channels.ts';
 import { VideoPlayer } from '../components/VideoPlayer.tsx';
 import { useAuth } from '../context/AuthContext.tsx';
 import {
-  Tv, Eye, Share2, Heart, Check, ArrowLeft, Globe, Copy
+  Tv, Eye, Share2, Heart, Check, ArrowLeft, Globe, Copy, Lock, Crown
 } from 'lucide-react';
 import { lockLandscapeOrientation, unlockScreenOrientation } from '../utils/orientation.ts';
 import { getChannelRouteSlug, getChannelShareUrl } from '../utils/channelRoute.ts';
+import { isChannelLocked, getFreeFallbackChannels } from '../utils/channelAccess.ts';
 import { AdBanner } from '../components/AdBanner';
 import { AdsterraBanner, ADSTERRA_SMART_LINK } from '../components/AdsterraAds.tsx';
 
@@ -29,7 +30,9 @@ export const WatchPage: React.FC<WatchPageProps> = ({
   onOpenLoginModal,
   onPaymentInitiated
 }) => {
-  useAuth();
+  const { hasActiveSubscription, isAdFree } = useAuth();
+  const isLocked = isChannelLocked(currentChannel, hasActiveSubscription);
+  const freeFallbacks = getFreeFallbackChannels(channels).slice(0, 2);
 
   const [favorites, setFavorites] = useState<string[]>(() => {
     try {
@@ -150,8 +153,14 @@ export const WatchPage: React.FC<WatchPageProps> = ({
             </button>
 
             <div className="flex items-center gap-2 text-xs font-medium text-slate-400">
-              <span className="w-2 h-2 rounded-full bg-[#1ce783] animate-live-dot" />
-              <span>Mubashara · Bure 100%</span>
+              <span className={`w-2 h-2 rounded-full ${isLocked ? 'bg-amber-400' : 'bg-[#1ce783] animate-live-dot'}`} />
+              <span>
+                {isAdFree
+                  ? 'VIP · Bila Matangazo'
+                  : isLocked
+                    ? 'Chaneli ya VIP'
+                    : 'Mubashara · Bure'}
+              </span>
             </div>
           </div>
         )}
@@ -159,7 +168,7 @@ export const WatchPage: React.FC<WatchPageProps> = ({
         <div className={isFullViewport ? 'w-full h-full' : 'grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6'}>
           {/* Main Player Column */}
           <div className={isFullViewport ? 'w-full h-full' : 'lg:col-span-8 space-y-4'}>
-            {/* VideoPlayer Frame immediately at top — zero ad pushing player down */}
+            {/* VideoPlayer Frame OR VIP Lock Gate */}
             <div
               className={
                 isFullViewport
@@ -167,24 +176,63 @@ export const WatchPage: React.FC<WatchPageProps> = ({
                   : 'relative w-full aspect-video rounded-xl overflow-hidden bg-black border border-white/10 shadow-lg'
               }
             >
-              <VideoPlayer
-                key={currentChannel.id}
-                channel={currentChannel}
-                fallbackChannel={sideChannels[0]}
-                onSwitchChannel={onSelectChannel}
-                isFullPage={isFullViewport}
-                onBack={() => {
-                  if (isWatchPageFullPage) {
-                    setIsWatchPageFullPage(false);
-                  } else if (onBack) {
-                    onBack();
-                  }
-                }}
-                onToggleFullscreen={(fs) => setIsWatchPageFullPage(fs)}
-                onSelectPlanClick={onNavigateToPremium}
-                onOpenLoginModal={onOpenLoginModal}
-                onPaymentInitiated={onPaymentInitiated}
-              />
+              {isLocked ? (
+                <div className="w-full h-full flex flex-col items-center justify-center p-6 text-center bg-gradient-to-b from-[#161c2c] to-[#0b0e14] space-y-4">
+                  <div className="w-14 h-14 rounded-2xl bg-amber-400/15 border border-amber-400/40 flex items-center justify-center">
+                    <Lock className="w-7 h-7 text-amber-400" />
+                  </div>
+                  <div className="space-y-1.5 max-w-md">
+                    <h2 className="text-lg sm:text-xl font-extrabold text-white">
+                      {currentChannel.name} imefungwa (VIP)
+                    </h2>
+                    <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+                      Lipia kwa HarakaPay ili ufungue chaneli zote za Azam TV &amp; VIP na <strong className="text-[#1ce783]">uondoe matangazo yote</strong>.
+                    </p>
+                    <p className="text-[11px] text-amber-300 font-semibold">
+                      Siku 1: 1,000 TSh · Wiki 1: 3,000 TSh · Mwezi 1: 10,000 TSh
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-center gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => onNavigateToPremium('plan_7days')}
+                      className="px-5 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#0b0e14] text-xs sm:text-sm font-extrabold flex items-center gap-2 transition cursor-pointer"
+                    >
+                      <Crown className="w-4 h-4" />
+                      <span>Fungua Sasa (HarakaPay)</span>
+                    </button>
+                    {freeFallbacks.map((fc) => (
+                      <button
+                        key={fc.id}
+                        type="button"
+                        onClick={() => onSelectChannel(fc)}
+                        className="px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-white text-xs font-semibold transition cursor-pointer"
+                      >
+                        Tazama {fc.name} (Bure)
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <VideoPlayer
+                  key={currentChannel.id}
+                  channel={currentChannel}
+                  fallbackChannel={sideChannels[0]}
+                  onSwitchChannel={onSelectChannel}
+                  isFullPage={isFullViewport}
+                  onBack={() => {
+                    if (isWatchPageFullPage) {
+                      setIsWatchPageFullPage(false);
+                    } else if (onBack) {
+                      onBack();
+                    }
+                  }}
+                  onToggleFullscreen={(fs) => setIsWatchPageFullPage(fs)}
+                  onSelectPlanClick={onNavigateToPremium}
+                  onOpenLoginModal={onOpenLoginModal}
+                  onPaymentInitiated={onPaymentInitiated}
+                />
+              )}
             </div>
 
             {/* Clean Hulu/Disney+ Channel Detail Bar */}
@@ -246,17 +294,29 @@ export const WatchPage: React.FC<WatchPageProps> = ({
                       <span>{isFavorite ? 'Imependwa' : 'Penda'}</span>
                     </button>
 
-                    <a
-                      href={ADSTERRA_SMART_LINK}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      onClick={handleSmartShare}
-                      className="px-3.5 py-2 rounded-lg bg-[#0072d2] hover:bg-[#0082ee] text-white transition flex items-center gap-1.5 text-xs font-semibold whitespace-nowrap"
-                      title="Sambaza link ya chaneli"
-                    >
-                      <Share2 className="w-3.5 h-3.5" />
-                      <span>Sambaza</span>
-                    </a>
+                    {isAdFree ? (
+                      <button
+                        type="button"
+                        onClick={handleCopyChannelLink}
+                        className="px-3.5 py-2 rounded-lg bg-[#0072d2] hover:bg-[#0082ee] text-white transition flex items-center gap-1.5 text-xs font-semibold whitespace-nowrap cursor-pointer"
+                        title="Sambaza link ya chaneli"
+                      >
+                        <Share2 className="w-3.5 h-3.5" />
+                        <span>Sambaza</span>
+                      </button>
+                    ) : (
+                      <a
+                        href={ADSTERRA_SMART_LINK}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={handleSmartShare}
+                        className="px-3.5 py-2 rounded-lg bg-[#0072d2] hover:bg-[#0082ee] text-white transition flex items-center gap-1.5 text-xs font-semibold whitespace-nowrap"
+                        title="Sambaza link ya chaneli"
+                      >
+                        <Share2 className="w-3.5 h-3.5" />
+                        <span>Sambaza</span>
+                      </a>
+                    )}
 
                     <button
                       onClick={handleCopyChannelLink}
@@ -322,11 +382,14 @@ export const WatchPage: React.FC<WatchPageProps> = ({
 
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center justify-between gap-2">
-                          <span className="font-semibold text-xs text-white truncate">
-                            {ch.name}
+                          <span className="font-semibold text-xs text-white truncate flex items-center gap-1.5">
+                            {isChannelLocked(ch, hasActiveSubscription) && (
+                              <Lock className="w-3 h-3 text-amber-400 shrink-0" />
+                            )}
+                            <span className="truncate">{ch.name}</span>
                           </span>
                           <span className="text-[10px] text-slate-400 shrink-0 tabular-nums">
-                            {ch.viewerCount}
+                            {isChannelLocked(ch, hasActiveSubscription) ? 'VIP' : ch.viewerCount}
                           </span>
                         </div>
                         <p className="text-[11px] text-slate-400 truncate mt-0.5">

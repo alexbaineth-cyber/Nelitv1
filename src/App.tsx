@@ -25,10 +25,12 @@ const EmbedPlayerView = lazy(() => import('./components/EmbedPlayerView.tsx').th
 const MobileApkLandingView = lazy(() => import('./components/MobileApkLandingView.tsx').then((m) => ({ default: m.MobileApkLandingView })));
 import { DownloadAppModal } from './components/DownloadAppModal.tsx';
 import { LoginModal } from './components/LoginModal.tsx';
+import { PaywallModal } from './components/PaywallModal.tsx';
 import { PrivacyPolicyModal } from './components/PrivacyPolicyModal.tsx';
 import { CinematicSplash } from './components/CinematicSplash.tsx';
 import { OfflineIndicator } from './components/OfflineIndicator.tsx';
 import { AdsterraGlobalScripts } from './components/AdsterraAds.tsx';
+import { isChannelLocked } from './utils/channelAccess.ts';
 import { Home, Search, Download, User } from 'lucide-react';
 
 type ActiveRouteTab =
@@ -52,6 +54,7 @@ interface RouteResolution {
   tab: ActiveRouteTab;
   channel: Channel | null;
   openPrivacyModal?: boolean;
+  openPaywallModal?: boolean;
 }
 
 function resolveCurrentRoute(): RouteResolution {
@@ -93,6 +96,9 @@ function resolveCurrentRoute(): RouteResolution {
   if (lowerPath === '/embed') return { tab: 'embed', channel: null };
   if (lowerPath === '/neli-ai' || queryView === 'neli-ai') return { tab: 'neli-ai', channel: null };
   if (lowerPath === '/privacy') return { tab: 'home', channel: null, openPrivacyModal: true };
+  if (lowerPath === '/premium' || lowerPath === '/vip' || lowerPath === '/subscribe') {
+    return { tab: 'home', channel: null, openPaywallModal: true };
+  }
 
   // Deep links from Neli AI / Android App Links: /watch/channel/:id or /watch/:id
   if (lowerPath.startsWith('/watch/channel/')) {
@@ -119,7 +125,7 @@ function resolveCurrentRoute(): RouteResolution {
 }
 
 function MainApp() {
-  const { isLoginModalOpen, setLoginModalOpen } = useAuth();
+  const { isLoginModalOpen, setLoginModalOpen, hasActiveSubscription, isAdFree } = useAuth();
 
   const initialRoute = resolveCurrentRoute();
   const [activeTab, setActiveTabState] = useState<ActiveRouteTab>(initialRoute.tab);
@@ -128,6 +134,17 @@ function MainApp() {
   const [isPrivacyModalOpen, setPrivacyModalOpen] = useState<boolean>(
     Boolean(initialRoute.openPrivacyModal)
   );
+  const [paywallOpen, setPaywallOpen] = useState<boolean>(
+    Boolean(initialRoute.openPaywallModal)
+  );
+  const [paywallChannel, setPaywallChannel] = useState<Channel | null>(null);
+  const [paywallPlanId, setPaywallPlanId] = useState<string>('plan_7days');
+
+  const openPaywall = useCallback((channel?: Channel | null, planId?: string) => {
+    setPaywallChannel(channel || null);
+    if (planId) setPaywallPlanId(planId);
+    setPaywallOpen(true);
+  }, []);
   const [showSplash, setShowSplash] = useState<boolean>(() => {
     try {
       if (initialRoute.tab !== 'home') return false;
@@ -305,6 +322,11 @@ function MainApp() {
   }, [selectedChannel]);
 
   const handleSelectChannel = useCallback((channel: Channel) => {
+    if (isChannelLocked(channel, hasActiveSubscription)) {
+      setSelectedChannel(channel);
+      openPaywall(channel);
+      return;
+    }
     setSelectedChannel(channel);
     setActiveTabState('watch');
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -316,7 +338,7 @@ function MainApp() {
         window.history.pushState({ tab: 'watch', channelId: channel.id }, '', targetUrl);
       }
     } catch {}
-  }, []);
+  }, [hasActiveSubscription, openPaywall]);
 
   // Browser back/forward button support
   useEffect(() => {
@@ -400,7 +422,7 @@ function MainApp() {
   return (
     <div className="min-h-screen bg-[#0b0e14] text-slate-100 selection:bg-[#1ce783] selection:text-[#04120b] flex flex-col">
       <AdsterraGlobalScripts
-        enabled={activeTab === 'home' || activeTab === 'watch'}
+        enabled={!isAdFree && (activeTab === 'home' || activeTab === 'watch')}
       />
       {showSplash && <CinematicSplash onComplete={handleSplashComplete} />}
 
@@ -408,6 +430,7 @@ function MainApp() {
         activeTab={activeTab}
         setActiveTab={(tab) => navigateToTab(tab as ActiveRouteTab)}
         onOpenDownloadModal={() => setDownloadModalOpen(true)}
+        onOpenPaywall={() => openPaywall(null)}
       />
 
       <main className="flex-1">
@@ -422,7 +445,7 @@ function MainApp() {
           <HomePage
             channels={healthyChannels}
             onSelectChannel={handleSelectChannel}
-            onNavigateToPremium={() => navigateToTab('account')}
+            onNavigateToPremium={() => openPaywall(null)}
           />
         )}
 
@@ -432,7 +455,7 @@ function MainApp() {
             channels={healthyChannels}
             onBack={() => navigateToTab('home')}
             onSelectChannel={handleSelectChannel}
-            onNavigateToPremium={() => navigateToTab('account')}
+            onNavigateToPremium={(planId) => openPaywall(resolvedSelectedChannel, planId)}
             onOpenLoginModal={() => setLoginModalOpen(true)}
           />
         )}
@@ -446,7 +469,7 @@ function MainApp() {
 
         {activeTab === 'account' && (
           <AccountPage
-            onNavigateToPremium={() => navigateToTab('home')}
+            onNavigateToPremium={(planId?: string) => openPaywall(null, planId)}
             onOpenLoginModal={() => setLoginModalOpen(true)}
             onNavigateToPage={(page) => {
               if (page === 'privacy') {
@@ -513,7 +536,7 @@ function MainApp() {
             <div className="text-center sm:text-left">
               <span className="font-bold text-white text-sm mr-1.5">
                 Neli<span className="text-[#1ce783]">Tv</span>
-              </span> · Live TV, Sports &amp; Cinema · Bure 100%
+              </span> · Live TV, Sports &amp; Cinema · Tanzania
             </div>
 
             <nav className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2">
@@ -605,6 +628,23 @@ function MainApp() {
       <LoginModal
         isOpen={isLoginModalOpen}
         onClose={() => setLoginModalOpen(false)}
+      />
+
+      <PaywallModal
+        isOpen={paywallOpen}
+        onClose={() => setPaywallOpen(false)}
+        channel={paywallChannel}
+        initialPlanId={paywallPlanId}
+        onSuccess={() => {
+          if (paywallChannel) {
+            setSelectedChannel(paywallChannel);
+            setActiveTabState('watch');
+            try {
+              const slug = getChannelRouteSlug(paywallChannel);
+              window.history.pushState({ tab: 'watch', channelId: paywallChannel.id }, '', `/${slug}`);
+            } catch {}
+          }
+        }}
       />
 
       <PrivacyPolicyModal

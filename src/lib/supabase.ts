@@ -51,9 +51,9 @@ export function getPhoneVariants(phone: string): string[] {
 
 /**
  * Calculates exact subscription expiration date:
- * - TSh 1,000 = exactly 2 days
- * - TSh 3,000 = exactly 7 days
- * - TSh 10,000 = exactly 1 calendar month
+ * - TSh 1,000 (plan_1day) = exactly 1 day (24 hours)
+ * - TSh 3,000 (plan_7days) = exactly 7 days
+ * - TSh 10,000 (plan_30days) = exactly 1 calendar month
  */
 export function calculateSubscriptionExpiration(
   amountOrPlan: number | string,
@@ -86,7 +86,7 @@ export function calculateSubscriptionExpiration(
     result.setTime(result.getTime() + 7 * 24 * 60 * 60 * 1000);
     return result;
   } else {
-    result.setTime(result.getTime() + 2 * 24 * 60 * 60 * 1000);
+    result.setTime(result.getTime() + 1 * 24 * 60 * 60 * 1000);
     return result;
   }
 }

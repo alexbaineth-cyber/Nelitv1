@@ -1,6 +1,6 @@
 import React from 'react';
 import { useAuth } from '../context/AuthContext.tsx';
-import { Search, User, LogIn, Download, Home, Tv, Compass } from 'lucide-react';
+import { Search, User, LogIn, Download, Home, Tv, Compass, Crown } from 'lucide-react';
 import { NeliTvBrandMark } from './NeliTvBrandMark.tsx';
 
 interface NavbarProps {
@@ -8,14 +8,16 @@ interface NavbarProps {
   setActiveTab: (tab: any) => void;
   onOpenIntro?: () => void;
   onOpenDownloadModal?: () => void;
+  onOpenPaywall?: () => void;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
   activeTab,
   setActiveTab,
   onOpenDownloadModal,
+  onOpenPaywall,
 }) => {
-  const { isLoggedIn, phone, displayName, photoURL, setLoginModalOpen } = useAuth();
+  const { isLoggedIn, isAdFree, phone, displayName, photoURL, setLoginModalOpen } = useAuth();
 
   const goHome = () => {
     setActiveTab('home');
@@ -89,6 +91,29 @@ export const Navbar: React.FC<NavbarProps> = ({
             <span className="hidden lg:inline">Tafuta vituo...</span>
           </button>
 
+          {isAdFree ? (
+            <button
+              onClick={() => setActiveTab('account')}
+              title="VIP Hai — Bila Matangazo Yote"
+              className="py-1.5 px-3 rounded-lg bg-[#1ce783]/15 border border-[#1ce783]/40 text-[#1ce783] text-xs font-extrabold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Crown className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">VIP</span>
+            </button>
+          ) : (
+            onOpenPaywall && (
+              <button
+                onClick={onOpenPaywall}
+                title="Fungua Chaneli Zote + Ondoa Matangazo"
+                className="py-1.5 px-3 rounded-lg bg-amber-400 hover:bg-amber-300 text-[#0b0e14] text-xs font-extrabold flex items-center gap-1.5 active:scale-95 transition whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Crown className="w-3.5 h-3.5" />
+                <span className="hidden lg:inline">VIP · Bila Matangazo</span>
+                <span className="lg:hidden">VIP</span>
+              </button>
+            )
+          )}
+
           {onOpenDownloadModal && (
             <button
               onClick={onOpenDownloadModal}
@@ -96,7 +121,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               className="py-1.5 px-3.5 rounded-lg bg-[#1ce783] hover:bg-[#19d377] text-[#04120b] text-xs font-bold flex items-center gap-1.5 active:scale-95 transition whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Download className="w-3.5 h-3.5" />
-              <span>Pakua App</span>
+              <span className="hidden sm:inline">Pakua App</span>
             </button>
           )}
 

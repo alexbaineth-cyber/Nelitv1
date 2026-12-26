@@ -18,7 +18,7 @@ export const VerificationPage: React.FC<VerificationPageProps> = ({
   orderId: initialOrderId,
   amount = 1000,
   phone = '',
-  planName = 'Kifurushi cha Siku 2',
+  planName = 'Kifurushi cha Siku 1',
   onSuccessRedirect,
   onRetryPayment
 }) => {
@@ -32,7 +32,7 @@ export const VerificationPage: React.FC<VerificationPageProps> = ({
   const [pushSentCount, setPushSentCount] = useState<number>(1);
   const [noticeMessage, setNoticeMessage] = useState<string | null>(null);
 
-  const durationDays = amount >= 10000 ? 30 : (amount >= 3000 ? 7 : 2);
+  const durationDays = amount >= 10000 ? 30 : (amount >= 3000 ? 7 : 1);
 
   // Verification checking function
   const checkPayment = async (isManualClick = false) => {

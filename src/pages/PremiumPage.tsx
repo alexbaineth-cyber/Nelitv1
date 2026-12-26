@@ -16,11 +16,11 @@ interface CleanPlan {
 
 const PLANS: CleanPlan[] = [
   {
-    id: 'plan_2days',
+    id: 'plan_1day',
     price: 1000,
     priceFormatted: '1,000 TSH',
-    watchDuration: '2 days watch',
-    name: 'Kifurushi cha Siku 2',
+    watchDuration: '1 day (24h) · Ad-Free',
+    name: 'Kifurushi cha Siku 1',
     popular: false
   },
   {
@@ -94,7 +94,8 @@ export const PremiumPage: React.FC<PremiumPageProps> = ({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           phone: clean,
-          planId: activeCheckoutPlan.id
+          planId: activeCheckoutPlan.id,
+          email: user?.email || undefined
         })
       });
 

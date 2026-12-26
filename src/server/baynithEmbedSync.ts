@@ -107,7 +107,7 @@ function toSafeExtraChannel(item: BaynithCatalogItem, embedUrl: string, idx: num
     order: 200 + idx,
     viewerCount: 0,
     totalViews: 0,
-    requiredPackages: [],
+    requiredPackages: ['vip'],
     encryptionType: 'none',
     isAzam: false,
     bandwidthSaverSupported: false

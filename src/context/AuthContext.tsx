@@ -5,6 +5,7 @@ import {
   signInWithEmail,
   signUpWithEmail,
   logoutFirebase,
+  syncFirebaseUserProfile,
   User as FirebaseUser
 } from '../lib/firebase.ts';
 import {
@@ -68,6 +69,7 @@ interface AuthContextType {
   photoURL: string;
   isLoggedIn: boolean;
   hasActiveSubscription: boolean;
+  isAdFree: boolean;
   trialRemainingSeconds: number;
   trialCompleted: boolean;
   lowBandwidthMode: boolean;
@@ -115,22 +117,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const cachedPayments = getAccountPaymentsCache(identifier);
         if (cachedPayments && cachedPayments.length > 0) {
           parsed.payments = cachedPayments;
-        } else if (parsed.hasActiveSubscription && (!parsed.payments || parsed.payments.length === 0)) {
-          const amt = parsed.subscriptionPlan?.includes('30') || parsed.subscriptionPlan?.includes('Mwezi') ? 10000 : (parsed.subscriptionPlan?.includes('7') || parsed.subscriptionPlan?.includes('Wiki') ? 3000 : 1000);
-          const days = amt >= 10000 ? 30 : (amt >= 3000 ? 7 : 2);
-          const synth: UserPayment = {
-            orderId: `SUB-${identifier.replace(/\D/g, '').slice(-6) || 'ACTIVE'}`,
-            phone: parsed.phone || identifier,
-            amount: amt,
-            planId: days === 30 ? 'plan_30days' : (days === 7 ? 'plan_7days' : 'plan_2days'),
-            planName: parsed.subscriptionPlan || 'Kifurushi cha Siku 2',
-            durationDays: days,
-            status: 'completed',
-            createdAt: new Date().toISOString(),
-            completedAt: new Date().toISOString()
-          };
-          parsed.payments = [synth];
         }
+        // Always derive hasActiveSubscription strictly from non-expired timestamp or free VIP email
+        parsed.hasActiveSubscription = Boolean(
+          isFreeAccountEmail(parsed.email) ||
+          (parsed.isSubscribed &&
+            parsed.subscriptionExpiresAt &&
+            new Date(parsed.subscriptionExpiresAt).getTime() > Date.now())
+        );
+        parsed.isSubscribed = parsed.hasActiveSubscription;
       }
       return parsed;
     } catch {
@@ -138,16 +133,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   });
 
-  // App is 100% Free Forever for all visitors: no trial expiration and no payment limits
-  const [trialRemainingSeconds, setTrialRemainingSeconds] = useState<number>(999999);
+  const [trialRemainingSeconds, setTrialRemainingSeconds] = useState<number>(60);
   const [trialCompleted, setTrialCompleted] = useState<boolean>(false);
-
-  useEffect(() => {
-    try {
-      localStorage.removeItem(LOCAL_STORAGE_TRIAL_DONE);
-      localStorage.removeItem(LOCAL_STORAGE_TRIAL_SECONDS);
-    } catch {}
-  }, []);
 
   const [lowBandwidthMode, setLowBandwidthModeState] = useState<boolean>(() => {
     return localStorage.getItem(LOCAL_STORAGE_DATA_SAVER) === 'true';
@@ -233,31 +220,50 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       };
     }
 
-    // 2. Fetch fresh subscription from Supabase remote database
+    // 2. Fetch fresh subscription from Supabase remote database via Google Cloud backend
     try {
-      const sub = await fetchCustomerSubscriptionFromSupabase(identifier);
-      if (sub && isSubscriptionActive(sub)) {
-        // Save to browser cache strictly for this account
-        saveAccountSubscriptionCache(identifier, {
-          planName: sub.plan_name || 'Kifurushi Hai',
-          expiresAt: sub.expires_at
-        });
+      const param = identifier.includes('@')
+        ? `email=${encodeURIComponent(identifier.trim())}`
+        : `phone=${encodeURIComponent(identifier.trim())}`;
+      const res = await fetch(`/api/subscription/check?${param}`);
+      if (res.ok) {
+        const payload = await res.json();
+        if (payload?.success && payload?.active && payload?.subscription?.expires_at) {
+          const sub = payload.subscription;
+          saveAccountSubscriptionCache(identifier, {
+            planName: sub.plan_name || sub.plan_id || 'Kifurushi Hai',
+            expiresAt: sub.expires_at
+          });
 
-        currentUserData = {
-          ...currentUserData,
-          isSubscribed: true,
-          hasActiveSubscription: true,
-          subscriptionExpiresAt: sub.expires_at,
-          subscriptionPlan: sub.plan_name || 'Kifurushi Hai',
-          trialCompleted: false,
-          trialSecondsUsed: 0
-        };
+          currentUserData = {
+            ...currentUserData,
+            isSubscribed: true,
+            hasActiveSubscription: true,
+            subscriptionExpiresAt: sub.expires_at,
+            subscriptionPlan: sub.plan_name || sub.plan_id || 'Kifurushi Hai',
+            trialCompleted: false,
+            trialSecondsUsed: 0
+          };
+        } else if (payload?.success && payload?.active === false) {
+          // Server explicitly confirmed no active paid subscription: clear stale cache
+          try {
+            localStorage.removeItem(`nelitv_account_sub_${identifier.trim().toLowerCase()}`);
+            localStorage.removeItem(`nelitv_account_sub_${normalizePhoneNumber(identifier)}`);
+          } catch {}
+          currentUserData = {
+            ...currentUserData,
+            isSubscribed: false,
+            hasActiveSubscription: false,
+            subscriptionExpiresAt: undefined,
+            subscriptionPlan: undefined
+          };
+        }
       }
     } catch (e) {
       console.warn('Supabase profile sync note:', e);
     }
 
-    // 3. Fetch payment history from Supabase and cache
+    // 3. Fetch real payment history from Supabase and cache
     try {
       const history = await fetchCustomerPaymentsHistory(identifier);
       if (history && history.length > 0) {
@@ -276,25 +282,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
       }
     } catch {}
-
-    // 4. If user has active subscription but no payments listed, synthesize payment record
-    if (currentUserData.hasActiveSubscription && (!currentUserData.payments || currentUserData.payments.length === 0)) {
-      const amt = currentUserData.subscriptionPlan?.includes('30') || currentUserData.subscriptionPlan?.includes('Mwezi') ? 10000 : (currentUserData.subscriptionPlan?.includes('7') || currentUserData.subscriptionPlan?.includes('Wiki') ? 3000 : 1000);
-      const days = amt >= 10000 ? 30 : (amt >= 3000 ? 7 : 2);
-      const synth: UserPayment = {
-        orderId: `SUB-${identifier.replace(/\D/g, '').slice(-6) || 'ACTIVE'}`,
-        phone: currentUserData.phone || identifier,
-        amount: amt,
-        planId: days === 30 ? 'plan_30days' : (days === 7 ? 'plan_7days' : 'plan_2days'),
-        planName: currentUserData.subscriptionPlan || 'Kifurushi cha Siku 2',
-        durationDays: days,
-        status: 'completed',
-        createdAt: new Date().toISOString(),
-        completedAt: new Date().toISOString()
-      };
-      currentUserData.payments = [synth];
-      saveAccountPaymentsCache(identifier, [synth]);
-    }
 
     return currentUserData;
   };
@@ -340,6 +327,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (baseUser.phone) {
           baseUser = await syncWithSupabase(baseUser.phone, baseUser);
         }
+
+        // Safely mirror non-privileged profile metadata to Firestore
+        void syncFirebaseUserProfile(fbUser, baseUser.phone);
 
         syncUserData(baseUser);
       }
@@ -601,26 +591,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return cached;
     }
 
-    if (user?.hasActiveSubscription) {
-      const amt = user.subscriptionPlan?.includes('30') || user.subscriptionPlan?.includes('Mwezi') ? 10000 : (user.subscriptionPlan?.includes('7') || user.subscriptionPlan?.includes('Wiki') ? 3000 : 1000);
-      const days = amt >= 10000 ? 30 : (amt >= 3000 ? 7 : 2);
-      const synth: UserPayment = {
-        orderId: `SUB-${target.replace(/\D/g, '').slice(-6) || 'ACTIVE'}`,
-        phone: user.phone || target,
-        amount: amt,
-        planId: days === 30 ? 'plan_30days' : (days === 7 ? 'plan_7days' : 'plan_2days'),
-        planName: user.subscriptionPlan || 'Kifurushi cha Siku 2',
-        durationDays: days,
-        status: 'completed',
-        createdAt: user.subscriptionExpiresAt || new Date().toISOString(),
-        completedAt: user.subscriptionExpiresAt || new Date().toISOString()
-      };
-      saveAccountPaymentsCache(target, [synth]);
-      const updated = { ...user, payments: [synth] };
-      syncUserData(updated);
-      return [synth];
-    }
-
     return user?.payments || [];
   };
 
@@ -654,7 +624,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       orderId: orderId || `HP-${Date.now()}`,
       phone: currentPhone,
       amount,
-      planId: days >= 30 ? 'plan_30days' : (days >= 7 ? 'plan_7days' : 'plan_2days'),
+      planId: days >= 30 ? 'plan_30days' : (days >= 7 ? 'plan_7days' : 'plan_1day'),
       planName,
       durationDays: days,
       status: 'completed',
@@ -795,8 +765,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const isLoggedIn = Boolean(user && (user.phone || user.email || user.uid));
-  // App is 100% free forever for all visitors: no payments, no paywalls, signin/signup is optional
-  const hasActiveSubscription = true;
+  const hasActiveSubscription = Boolean(
+    isFreeAccountEmail(user?.email || firebaseUser?.email) ||
+    (user?.isSubscribed &&
+      user?.subscriptionExpiresAt &&
+      new Date(user.subscriptionExpiresAt).getTime() > Date.now())
+  );
+  const isAdFree = hasActiveSubscription;
 
   return (
     <AuthContext.Provider
@@ -809,6 +784,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         photoURL: user?.photoURL || firebaseUser?.photoURL || '',
         isLoggedIn,
         hasActiveSubscription,
+        isAdFree,
         trialRemainingSeconds,
         trialCompleted,
         lowBandwidthMode,

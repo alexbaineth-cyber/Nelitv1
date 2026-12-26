@@ -13,8 +13,10 @@ import { AboutPage } from './AboutPage.tsx';
 import { TermsPage } from './TermsPage.tsx';
 import { ContactPage } from './ContactPage.tsx';
 
+import { VIFURUSHI_PLANS } from '../data/channels.ts';
+
 interface AccountPageProps {
-  onNavigateToPremium: () => void;
+  onNavigateToPremium: (planId?: string) => void;
   onOpenLoginModal: () => void;
   onNavigateToPage?: (page: 'about' | 'dmca' | 'privacy' | 'terms' | 'contact' | 'api' | 'embed') => void;
 }
@@ -297,43 +299,103 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                 </div>
 
                 <div>
-                  <span className="px-3.5 py-1.5 rounded-xl bg-emerald-500/15 border border-emerald-500/40 text-emerald-400 text-xs font-bold flex items-center gap-1.5 shadow-sm">
-                    <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-                    <span>100% Bure Milele</span>
-                  </span>
+                  {hasActiveSubscription ? (
+                    <span className="px-3.5 py-1.5 rounded-xl bg-emerald-500/15 border border-emerald-500/40 text-emerald-400 text-xs font-bold flex items-center gap-1.5 shadow-sm">
+                      <Crown className="w-4 h-4 text-emerald-400" />
+                      <span>VIP · Bila Matangazo</span>
+                    </span>
+                  ) : (
+                    <span className="px-3.5 py-1.5 rounded-xl bg-amber-500/15 border border-amber-500/40 text-amber-300 text-xs font-bold flex items-center gap-1.5 shadow-sm">
+                      <Clock className="w-4 h-4 text-amber-400" />
+                      <span>Bure (Vituo Teule)</span>
+                    </span>
+                  )}
                 </div>
               </div>
 
-              {/* FREE FOREVER ANNOUNCEMENT & BADGE */}
-              <div className="p-5 rounded-2xl bg-neutral-950 border border-emerald-500/30 space-y-4">
-                <div className="p-4 rounded-2xl bg-gradient-to-r from-emerald-500/15 via-cyan-500/15 to-blue-500/15 border border-emerald-500/40 text-center space-y-2">
-                  <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-emerald-500/20 text-emerald-300 text-xs font-black uppercase tracking-wider">
-                    <Sparkles className="w-4 h-4 text-emerald-400" />
-                    <span>Uanachama wa Kudumu wa Bure (Free Forever)</span>
+              {/* REAL SUBSCRIPTION STATUS & HARAKAPAY PLANS */}
+              {hasActiveSubscription ? (
+                <div className="p-5 rounded-2xl bg-neutral-950 border border-emerald-500/30 space-y-4">
+                  <div className="p-4 rounded-2xl bg-gradient-to-r from-emerald-500/15 via-cyan-500/15 to-blue-500/15 border border-emerald-500/40 text-center space-y-2">
+                    <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-emerald-500/20 text-emerald-300 text-xs font-black uppercase tracking-wider">
+                      <Sparkles className="w-4 h-4 text-emerald-400" />
+                      <span>{isFreeVip ? 'Free VIP Lifetime' : (user?.subscriptionPlan || 'Kifurushi cha VIP Hai')}</span>
+                    </div>
+                    <h3 className="text-base sm:text-lg font-black text-white">
+                      Chaneli Zote Zimefunguliwa — Bila Matangazo Yote!
+                    </h3>
+                    <p className="text-xs text-neutral-300 leading-relaxed max-w-lg mx-auto">
+                      Malipo yako yamethibitishwa na matangazo yote yameondolewa kwenye akaunti yako.
+                    </p>
                   </div>
-                  <h3 className="text-base sm:text-lg font-black text-white">
-                    Hakuna Malipo Yanayohitajika!
-                  </h3>
-                  <p className="text-xs text-neutral-300 leading-relaxed max-w-lg mx-auto">
-                    Programu ya NeliTv sasa inapatikana <strong className="text-emerald-400">bure kabisa bila malipo</strong>. Unaweza kutazama chaneli zote za Azam Sports, ligi kuu, sinema na vibonzo vya watoto bila kikomo chochote cha muda wala vikwazo vya malipo.
-                  </p>
-                </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-center">
-                  <div className="p-3 rounded-xl bg-neutral-900 border border-neutral-800">
-                    <div className="text-sm font-black text-emerald-400">Bila Malipo</div>
-                    <div className="text-[11px] text-neutral-400 mt-0.5">Chaneli zote 100% Bure</div>
+                  {!isFreeVip && expiryTimestamp > 0 && !isSubscriptionExpired && (
+                    <div className="grid grid-cols-4 gap-2 text-center">
+                      <div className="p-3 rounded-xl bg-neutral-900 border border-neutral-800">
+                        <div className="text-lg font-black text-emerald-400 tabular-nums">{daysLeft}</div>
+                        <div className="text-[10px] text-neutral-400">Siku</div>
+                      </div>
+                      <div className="p-3 rounded-xl bg-neutral-900 border border-neutral-800">
+                        <div className="text-lg font-black text-cyan-400 tabular-nums">{hoursLeft}</div>
+                        <div className="text-[10px] text-neutral-400">Saa</div>
+                      </div>
+                      <div className="p-3 rounded-xl bg-neutral-900 border border-neutral-800">
+                        <div className="text-lg font-black text-white tabular-nums">{minutesLeft}</div>
+                        <div className="text-[10px] text-neutral-400">Dak</div>
+                      </div>
+                      <div className="p-3 rounded-xl bg-neutral-900 border border-neutral-800">
+                        <div className="text-lg font-black text-pink-400 tabular-nums">{secondsLeft}</div>
+                        <div className="text-[10px] text-neutral-400">Sek</div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="p-5 rounded-2xl bg-neutral-950 border border-amber-500/30 space-y-4">
+                  <div className="text-center space-y-1">
+                    <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/15 text-amber-300 text-xs font-bold">
+                      <Crown className="w-3.5 h-3.5" />
+                      <span>Jiunge na VIP (HarakaPay)</span>
+                    </div>
+                    <h3 className="text-base sm:text-lg font-black text-white">
+                      Fungua Chaneli Zote + Ondoa Matangazo Yote
+                    </h3>
+                    <p className="text-xs text-neutral-400">
+                      Azam One, Sinema Zetu, Kids &amp; News teule ni bure. Lipia ili kufungua vituo vyote bila matangazo.
+                    </p>
                   </div>
-                  <div className="p-3 rounded-xl bg-neutral-900 border border-neutral-800">
-                    <div className="text-sm font-black text-cyan-400">Bila Kikomo</div>
-                    <div className="text-[11px] text-neutral-400 mt-0.5">Muda usio na ukomo</div>
-                  </div>
-                  <div className="p-3 rounded-xl bg-neutral-900 border border-neutral-800">
-                    <div className="text-sm font-black text-pink-400">Kuingia Si Lazima</div>
-                    <div className="text-[11px] text-neutral-400 mt-0.5">Tazama moja kwa moja</div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    {VIFURUSHI_PLANS.map((plan) => (
+                      <div
+                        key={plan.id}
+                        className={`p-4 rounded-xl border flex flex-col justify-between gap-3 ${
+                          plan.popular
+                            ? 'bg-emerald-500/10 border-emerald-500/50'
+                            : 'bg-neutral-900 border-neutral-800'
+                        }`}
+                      >
+                        <div>
+                          <div className="text-xs font-bold text-neutral-300">{plan.name}</div>
+                          <div className="text-xl font-black text-white mt-1">
+                            {plan.priceTsh.toLocaleString()} <span className="text-xs font-semibold text-neutral-400">TSh</span>
+                          </div>
+                          <div className="text-[11px] text-emerald-400 mt-1">
+                            {plan.durationText} · Bila Matangazo
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => onNavigateToPremium(plan.id)}
+                          className="w-full py-2 px-3 rounded-lg bg-[#1ce783] hover:bg-[#19d377] text-[#04120b] text-xs font-extrabold transition cursor-pointer"
+                        >
+                          Lipia Sasa
+                        </button>
+                      </div>
+                    ))}
                   </div>
                 </div>
-              </div>
+              )}
 
               {/* UNGANISHA NAMBA YA SIMU ULIYOLIPIA (Cross-Account Linking for Google / Email or Changing Phone) */}
               <div className="p-5 rounded-2xl bg-neutral-950 border border-cyan-500/30 space-y-3.5 shadow-md">
@@ -545,7 +607,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                 </div>
                 {!hasActiveSubscription && (
                   <button
-                    onClick={onNavigateToPremium}
+                    onClick={() => onNavigateToPremium()}
                     className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-pink-500 to-rose-600 hover:from-pink-600 hover:to-rose-700 text-white text-xs font-bold transition shadow-lg shadow-pink-500/20 active:scale-95 cursor-pointer"
                   >
                     <Zap className="w-3.5 h-3.5" />

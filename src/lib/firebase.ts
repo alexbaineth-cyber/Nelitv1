@@ -8,25 +8,122 @@ import {
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
   signOut,
-  onAuthStateChanged,
   updateProfile,
   User
 } from 'firebase/auth';
+import {
+  getFirestore,
+  doc,
+  getDocFromServer,
+  setDoc,
+  serverTimestamp
+} from 'firebase/firestore';
+import firebaseAppletConfig from '../../firebase-applet-config.json';
 
-export const firebaseConfig = {
-  apiKey: "AIzaSyC3eR88QL3bvv03Z502bOzx0cOKbB0ieeE",
-  authDomain: "neliplay.firebaseapp.com",
-  databaseURL: "https://neliplay-default-rtdb.firebaseio.com",
-  projectId: "neliplay",
-  storageBucket: "neliplay.firebasestorage.app",
-  messagingSenderId: "39702563643",
-  appId: "1:39702563643:web:0f3bd21d7f9eebf283051e",
-  measurementId: "G-X6PTFVYN1H"
-};
+export const firebaseConfig = firebaseAppletConfig;
 
 // Initialize Firebase safely (avoid duplicate app initialization)
 export const firebaseApp = !getApps().length ? initializeApp(firebaseConfig) : getApp();
 export const firebaseAuth = getAuth(firebaseApp);
+
+// Always pass the provisioned named Firestore database ID explicitly
+export const db = getFirestore(firebaseApp, firebaseConfig.firestoreDatabaseId);
+
+export enum OperationType {
+  CREATE = 'create',
+  UPDATE = 'update',
+  DELETE = 'delete',
+  LIST = 'list',
+  GET = 'get',
+  WRITE = 'write',
+}
+
+export interface FirestoreErrorInfo {
+  error: string;
+  operationType: OperationType;
+  path: string | null;
+  authInfo: {
+    userId?: string;
+    email?: string | null;
+    emailVerified?: boolean;
+    isAnonymous?: boolean;
+    tenantId?: string | null;
+    providerInfo: {
+      providerId: string;
+      displayName: string | null;
+      email: string | null;
+      photoUrl: string | null;
+    }[];
+  };
+}
+
+export function handleFirestoreError(
+  error: unknown,
+  operationType: OperationType,
+  path: string | null
+): never {
+  const errInfo: FirestoreErrorInfo = {
+    error: error instanceof Error ? error.message : String(error),
+    authInfo: {
+      userId: firebaseAuth.currentUser?.uid,
+      email: firebaseAuth.currentUser?.email,
+      emailVerified: firebaseAuth.currentUser?.emailVerified,
+      isAnonymous: firebaseAuth.currentUser?.isAnonymous,
+      tenantId: firebaseAuth.currentUser?.tenantId,
+      providerInfo:
+        firebaseAuth.currentUser?.providerData.map((provider) => ({
+          providerId: provider.providerId,
+          displayName: provider.displayName,
+          email: provider.email,
+          photoUrl: provider.photoURL,
+        })) || [],
+    },
+    operationType,
+    path,
+  };
+  console.error('Firestore Error: ', JSON.stringify(errInfo));
+  throw new Error(JSON.stringify(errInfo));
+}
+
+export async function testConnection(): Promise<boolean> {
+  try {
+    await getDocFromServer(doc(db, 'test', 'connection'));
+    return true;
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('the client is offline')) {
+      console.warn('[Firebase] Client is offline; Firestore will reconnect automatically.');
+    }
+    return false;
+  }
+}
+
+/**
+ * Syncs only non-privileged user profile metadata to Firestore (/users/{uid}).
+ * Paid subscription entitlements are authoritatively stored in Supabase via Google Cloud server.ts.
+ */
+export async function syncFirebaseUserProfile(user: User, phone?: string): Promise<void> {
+  if (!user?.uid) return;
+  const userPath = `users/${user.uid}`;
+  try {
+    const payload: Record<string, unknown> = {
+      uid: user.uid,
+      email: (user.email || '').trim().toLowerCase(),
+      displayName: (user.displayName || '').trim().slice(0, 120),
+      updatedAt: serverTimestamp(),
+    };
+    if (phone && phone.trim().length > 0) {
+      payload.phone = phone.trim().slice(0, 20);
+    }
+    await setDoc(doc(db, 'users', user.uid), payload, { merge: true });
+  } catch (error) {
+    // Non-blocking mirror: never break app flow if offline or unverified email
+    try {
+      handleFirestoreError(error, OperationType.WRITE, userPath);
+    } catch {
+      // Logged in handleFirestoreError
+    }
+  }
+}
 
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
@@ -39,7 +136,6 @@ export async function signInWithGoogle(): Promise<User> {
     const result = await signInWithPopup(firebaseAuth, googleProvider);
     return result.user;
   } catch (error: any) {
-    // If popup was blocked or closed by user on mobile/iFrame, fallback to redirect
     if (
       error.code === 'auth/popup-blocked' ||
       error.code === 'auth/popup-closed-by-user' ||

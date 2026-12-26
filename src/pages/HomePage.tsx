@@ -1,10 +1,12 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Channel, CHANNELS_DATA } from '../data/channels.ts';
-import { Play, Tv, Check } from 'lucide-react';
+import { Play, Tv, Check, Lock, Crown } from 'lucide-react';
 import { AdBanner } from '../components/AdBanner';
 import { AdsterraNativeBanner } from '../components/AdsterraAds.tsx';
 import { getChannelRouteSlug } from '../utils/channelRoute.ts';
 import { prewarmChannelConnection } from '../utils/streamTokens.ts';
+import { isChannelLocked } from '../utils/channelAccess.ts';
+import { useAuth } from '../context/AuthContext.tsx';
 
 interface HomePageProps {
   channels?: Channel[];
@@ -15,7 +17,9 @@ interface HomePageProps {
 export const HomePage: React.FC<HomePageProps> = ({
   channels = CHANNELS_DATA,
   onSelectChannel,
+  onNavigateToPremium,
 }) => {
+  const { hasActiveSubscription } = useAuth();
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [focusedChannelIndex, setFocusedChannelIndex] = useState<number>(-1);
 
@@ -317,10 +321,38 @@ export const HomePage: React.FC<HomePageProps> = ({
         </div>
       )}
 
-      {/* SLIM TOP RESPONSIVE BANNER (auto-collapses if no-fill) */}
+      {/* SLIM TOP RESPONSIVE BANNER (auto-collapses if no-fill or ad-free) */}
       <div className="max-w-[1680px] mx-auto px-4 sm:px-8 pt-3">
         <AdBanner mode="compact" />
       </div>
+
+      {/* COMPACT VIP UPGRADE STRIP FOR UNPAID VIEWERS */}
+      {!hasActiveSubscription && (
+        <div className="max-w-[1680px] mx-auto px-4 sm:px-8 pt-3">
+          <div className="rounded-xl bg-[#141923] border border-amber-400/25 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-9 h-9 rounded-lg bg-amber-400/15 border border-amber-400/30 flex items-center justify-center shrink-0">
+                <Crown className="w-4 h-4 text-amber-400" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-xs sm:text-sm font-bold text-white">
+                  Fungua Chaneli Zote + Ondoa Matangazo Yote
+                </div>
+                <div className="text-[11px] text-slate-400">
+                  Siku 1: 1,000 TSh · Wiki 1: 3,000 TSh · Mwezi 1: 10,000 TSh (HarakaPay)
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={onNavigateToPremium}
+              className="px-4 py-2 rounded-lg bg-amber-400 hover:bg-amber-300 text-[#0b0e14] text-xs font-extrabold shrink-0 transition cursor-pointer"
+            >
+              Lipia Sasa
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* CLEAN HULU / DISNEY+ CATEGORY BAR */}
       <section className="max-w-[1680px] mx-auto px-4 sm:px-8 pt-5">
@@ -365,6 +397,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                 key={`live-rail-${ch.id}`}
                 channel={ch}
                 channelNumber={idx + 1}
+                isLocked={isChannelLocked(ch, hasActiveSubscription)}
                 onSelectChannel={onSelectChannel}
               />
             ))}
@@ -421,6 +454,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                           channel={channel}
                           channelNumber={channelNumber > 0 ? channelNumber : flatIdx + 1}
                           isFocused={isFocused}
+                          isLocked={isChannelLocked(channel, hasActiveSubscription)}
                           onSelectChannel={onSelectChannel}
                         />
                       );
@@ -453,6 +487,7 @@ interface ChannelCardProps {
   channel: Channel;
   channelNumber: number;
   isFocused?: boolean;
+  isLocked?: boolean;
   onSelectChannel: (channel: Channel) => void;
 }
 
@@ -461,6 +496,7 @@ const ChannelCard: React.FC<ChannelCardProps> = ({
   channel,
   channelNumber,
   isFocused,
+  isLocked = false,
   onSelectChannel,
 }) => {
   const channelSlug = getChannelRouteSlug(channel);
@@ -471,10 +507,16 @@ const ChannelCard: React.FC<ChannelCardProps> = ({
       id={domId}
       tabIndex={0}
       role="button"
-      aria-label={`Tazama kituo cha ${channel.name}`}
-      onMouseEnter={() => prewarmChannelConnection(channel)}
-      onFocus={() => prewarmChannelConnection(channel)}
-      onTouchStart={() => prewarmChannelConnection(channel)}
+      aria-label={`Tazama kituo cha ${channel.name}${isLocked ? ' (VIP)' : ''}`}
+      onMouseEnter={() => {
+        if (!isLocked) prewarmChannelConnection(channel);
+      }}
+      onFocus={() => {
+        if (!isLocked) prewarmChannelConnection(channel);
+      }}
+      onTouchStart={() => {
+        if (!isLocked) prewarmChannelConnection(channel);
+      }}
       onClick={(e) => {
         if (!e.ctrlKey && !e.metaKey && !e.shiftKey) {
           e.preventDefault();
@@ -487,10 +529,24 @@ const ChannelCard: React.FC<ChannelCardProps> = ({
           onSelectChannel(channel);
         }
       }}
-      className={`group relative block aspect-[16/10] rounded-xl overflow-hidden cursor-pointer transition-transform duration-150 outline-none hover:scale-[1.03] active:scale-[0.98] select-none bg-[#141923] border border-white/[0.08] hover:border-white/30 ${
-        isFocused ? 'ring-2 ring-white scale-[1.02] z-10' : ''
-      }`}
+      className={`group relative block aspect-[16/10] rounded-xl overflow-hidden cursor-pointer transition-transform duration-150 outline-none hover:scale-[1.03] active:scale-[0.98] select-none bg-[#141923] border ${
+        isLocked ? 'border-amber-400/20 hover:border-amber-400/50' : 'border-white/[0.08] hover:border-white/30'
+      } ${isFocused ? 'ring-2 ring-white scale-[1.02] z-10' : ''}`}
     >
+      {/* Clean Access Indicator */}
+      <div className="absolute top-2 right-2 z-20 pointer-events-none">
+        {isLocked ? (
+          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-black/75 border border-amber-400/40 text-amber-300 text-[10px] font-bold">
+            <Lock className="w-2.5 h-2.5" />
+            <span>VIP</span>
+          </span>
+        ) : (
+          <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-[#1ce783]/20 border border-[#1ce783]/40 text-[#1ce783] text-[10px] font-bold">
+            BURE
+          </span>
+        )}
+      </div>
+
       {/* Clean Station Crest on Minimal Dark Backdrop */}
       <div className="relative z-10 w-full h-full flex items-center justify-center p-4 pb-11 pointer-events-none bg-gradient-to-b from-[#1a2130] to-[#11151f]">
         <img
@@ -499,7 +555,7 @@ const ChannelCard: React.FC<ChannelCardProps> = ({
           referrerPolicy="no-referrer"
           loading="lazy"
           decoding="async"
-          className="max-h-12 sm:max-h-14 max-w-[120px] object-contain"
+          className={`max-h-12 sm:max-h-14 max-w-[120px] object-contain ${isLocked ? 'opacity-85' : ''}`}
           onError={(e) => {
             (e.target as HTMLElement).style.display = 'none';
           }}
@@ -512,17 +568,23 @@ const ChannelCard: React.FC<ChannelCardProps> = ({
           {channel.name}
         </h3>
         <div className="flex items-center gap-1.5 text-[11px] text-slate-400 mt-0.5 tabular-nums">
-          <span className="w-1.5 h-1.5 rounded-full bg-[#1ce783]" />
-          <span className="text-slate-300 font-medium">Live</span>
+          <span className={`w-1.5 h-1.5 rounded-full ${isLocked ? 'bg-amber-400' : 'bg-[#1ce783]'}`} />
+          <span className="text-slate-300 font-medium">{isLocked ? 'VIP' : 'Live'}</span>
           <span aria-hidden="true">·</span>
           <span>CH {channelNumber}</span>
         </div>
       </div>
 
-      {/* Subtle Play Hover State */}
-      <div className="absolute inset-0 z-30 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-150 bg-black/35 pointer-events-none">
-        <div className="w-10 h-10 rounded-full bg-white text-[#0b0e14] flex items-center justify-center shadow-lg">
-          <Play className="w-4 h-4 fill-[#0b0e14] ml-0.5" />
+      {/* Subtle Play / Unlock Hover State */}
+      <div className="absolute inset-0 z-30 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-150 bg-black/40 pointer-events-none">
+        <div className={`w-10 h-10 rounded-full flex items-center justify-center shadow-lg ${
+          isLocked ? 'bg-amber-400 text-[#0b0e14]' : 'bg-white text-[#0b0e14]'
+        }`}>
+          {isLocked ? (
+            <Lock className="w-4 h-4" />
+          ) : (
+            <Play className="w-4 h-4 fill-[#0b0e14] ml-0.5" />
+          )}
         </div>
       </div>
     </a>

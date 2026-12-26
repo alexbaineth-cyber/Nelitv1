@@ -77,21 +77,58 @@ app.set('trust proxy', true);
 const portArgIndex = process.argv.indexOf('--port');
 const cliPort = portArgIndex !== -1 ? process.argv[portArgIndex + 1] : undefined;
 const PORT = process.env.PORT || cliPort || 3000;
-const HARAKAPAY_API_KEY = process.env.HARAKAPAY_API_KEY || 'hpk_93b63ba05db51f1963b174570c71762a73541195bdbc5538';
-const HARAKAPAY_BASE_URL = 'https://harakapay.net';
+const HARAKAPAY_API_KEY = (
+  process.env.HARAKAPAY_API_KEY ||
+  process.env.HARAKA_PAY_API_KEY ||
+  process.env.HARAKAPAY_KEY ||
+  process.env.HARAKA_PAY_KEY ||
+  process.env.HARAKAPAY_SECRET_KEY ||
+  process.env.VITE_HARAKAPAY_API_KEY ||
+  ''
+).trim();
+const HARAKAPAY_BASE_URL = (
+  process.env.HARAKAPAY_BASE_URL ||
+  process.env.HARAKA_PAY_BASE_URL ||
+  process.env.HARAKAPAY_URL ||
+  'https://harakapay.net'
+).trim().replace(/\/+$/, '');
 
-// Supabase client configuration
-const SUPABASE_URL = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || 'https://qqwlekumeltrdfvutmmt.supabase.co';
-const SUPABASE_KEY = process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY || process.env.SUPABASE_PUBLISHABLE_KEY || process.env.SUPABASE_KEY || 'sb_publishable_RU9QIfJMuQzk_w4eJRGiKA_akpI_o7S';
+if (!HARAKAPAY_API_KEY) {
+  console.warn('[HarakaPay] HARAKAPAY_API_KEY is not set in environment. Live USSD collection requires setting HARAKAPAY_API_KEY in server secrets.');
+} else {
+  console.log('[HarakaPay] API key loaded from server secrets.');
+}
+
+// Supabase client configuration (server-side only; prefers service_role/secret key)
+const SUPABASE_URL = (
+  process.env.SUPABASE_URL ||
+  process.env.SUPABASE_PROJECT_URL ||
+  process.env.VITE_SUPABASE_URL ||
+  process.env.NEXT_PUBLIC_SUPABASE_URL ||
+  ''
+).trim();
+const SUPABASE_KEY = (
+  process.env.SUPABASE_SERVICE_ROLE_KEY ||
+  process.env.SUPABASE_SECRET_KEY ||
+  process.env.SUPABASE_SERVICE_KEY ||
+  process.env.SUPABASE_API_KEY ||
+  process.env.SUPABASE_KEY ||
+  process.env.SUPABASE_ANON_KEY ||
+  process.env.SUPABASE_PUBLISHABLE_KEY ||
+  process.env.VITE_SUPABASE_ANON_KEY ||
+  process.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
+  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
+  ''
+).trim();
 
 export const supabase = (SUPABASE_URL && SUPABASE_KEY)
   ? createClient(SUPABASE_URL, SUPABASE_KEY)
   : null;
 
 if (supabase) {
-  console.log('[Supabase] Initialized client successfully with URL:', SUPABASE_URL);
+  console.log('[Supabase] Initialized client successfully from server secrets.');
 } else {
-  console.log('[Supabase] Running with persistent file-backed store until SUPABASE_URL & SUPABASE_KEY are provided.');
+  console.warn('[Supabase] Running with local file-backed fallback until SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY (or SUPABASE_SECRET_KEY) are set in server environment.');
 }
 
 app.use(express.json({ limit: '8mb' }));
@@ -233,11 +270,9 @@ function isSubscriptionValid(user?: UserProfile): boolean {
 
 /**
  * Calculates exact subscription expiration date:
- * - TSh 1,000 = exactly 2 days
- * - TSh 3,000 = exactly 7 days
- * - TSh 10,000 = exactly 1 calendar month, preserving time of day
- *   Handles months with 28, 29, 30, or 31 days correctly.
- *   If the target month has no corresponding day (e.g. Jan 31 -> Feb 28/29), uses its last day.
+ * - TSh 1,000 (plan_1day) = exactly 1 day (24 hours)
+ * - TSh 3,000 (plan_7days) = exactly 7 days (1 week)
+ * - TSh 10,000 (plan_30days) = exactly 1 calendar month, preserving time of day
  */
 function calculateSubscriptionExpiration(
   amountOrPlan: number | string,
@@ -249,15 +284,12 @@ function calculateSubscriptionExpiration(
     : (amountOrPlan === 'plan_30days' ? 10000 : (amountOrPlan === 'plan_7days' ? 3000 : 1000));
 
   if (amount >= 10000) {
-    // 1 calendar month, preserving time of day where possible
-    const currentDay = result.getDate();
     const currentMonth = result.getMonth();
     const currentYear = result.getFullYear();
 
     const targetMonth = (currentMonth + 1) % 12;
     const targetYear = currentMonth === 11 ? currentYear + 1 : currentYear;
 
-    // Get total days in the target month (e.g. 28, 29, 30, 31)
     const daysInTargetMonth = new Date(Date.UTC(targetYear, targetMonth + 1, 0)).getUTCDate();
     const targetDay = Math.min(result.getUTCDate(), daysInTargetMonth);
 
@@ -275,8 +307,8 @@ function calculateSubscriptionExpiration(
     result.setTime(result.getTime() + 7 * 24 * 60 * 60 * 1000);
     return result;
   } else {
-    // Exactly 2 days
-    result.setTime(result.getTime() + 2 * 24 * 60 * 60 * 1000);
+    // Exactly 1 day (24 hours)
+    result.setTime(result.getTime() + 1 * 24 * 60 * 60 * 1000);
     return result;
   }
 }
@@ -425,10 +457,10 @@ async function saveOrExtendSupabaseSubscription(phone: string, amount: number, e
     console.log(`[Subscription Stacking] User ${clean0} has active subscription until ${baseDate.toISOString()}. Adding new plan on top of existing remaining time!`);
   }
 
-  // Exactly 48 hours for 2 days, 7 days for 1 week, or calendar month for 1 month
+  // Exactly 24 hours for 1 day, 7 days for 1 week, or 1 calendar month
   const finalExpiry = calculateSubscriptionExpiration(amount, baseDate);
   const expiryIso = finalExpiry.toISOString();
-  const planId = amount >= 10000 ? 'plan_30days' : (amount >= 3000 ? 'plan_7days' : 'plan_2days');
+  const planId = amount >= 10000 ? 'plan_30days' : (amount >= 3000 ? 'plan_7days' : 'plan_1day');
 
   // Save to Supabase (nelitv_subscriptions & nelitv_payments)
   if (supabase) {
@@ -461,6 +493,7 @@ async function saveOrExtendSupabaseSubscription(phone: string, amount: number, e
           .upsert({
             order_id: orderIdToRecord,
             phone_number: clean0,
+            user_email: email || null,
             amount: amount,
             plan_id: planId,
             status: 'completed',
@@ -496,8 +529,8 @@ async function saveOrExtendSupabaseSubscription(phone: string, amount: number, e
   }
 
   // Determine plan label & duration
-  let planName = 'Kifurushi cha Siku 2';
-  let durationDays = 2;
+  let planName = 'Kifurushi cha Siku 1';
+  let durationDays = 1;
   if (amount >= 10000) {
     planName = 'Kifurushi cha Mwezi 1';
     durationDays = 30;
@@ -582,8 +615,8 @@ async function fetchUserPayments(identifier: string): Promise<PaymentRecord[]> {
         data.forEach((row: any) => {
           const oid = row.order_id || `HP-${row.id}`;
           if (!paymentsMap[oid]) {
-            let planName = 'Kifurushi cha Siku 2';
-            let durationDays = 2;
+            let planName = 'Kifurushi cha Siku 1';
+            let durationDays = 1;
             const amt = Number(row.amount) || 1000;
             if (amt >= 10000 || (row.plan_id && row.plan_id.includes('30'))) {
               planName = 'Kifurushi cha Mwezi 1';
@@ -596,7 +629,7 @@ async function fetchUserPayments(identifier: string): Promise<PaymentRecord[]> {
               orderId: oid,
               phone: row.phone_number || cleanPhone,
               amount: amt,
-              planId: row.plan_id || (durationDays === 30 ? 'plan_30days' : durationDays === 7 ? 'plan_7days' : 'plan_2days'),
+              planId: row.plan_id || (durationDays === 30 ? 'plan_30days' : durationDays === 7 ? 'plan_7days' : 'plan_1day'),
               planName,
               durationDays,
               status: row.status === 'failed' ? 'failed' : (row.status === 'pending' ? 'pending' : 'completed'),
@@ -630,8 +663,8 @@ async function fetchUserPayments(identifier: string): Promise<PaymentRecord[]> {
           );
           if (!hasExisting && !paymentsMap[subOrderId]) {
             const amt = Number(sub.amount_paid) || 1000;
-            let planName = 'Kifurushi cha Siku 2';
-            let durationDays = 2;
+            let planName = 'Kifurushi cha Siku 1';
+            let durationDays = 1;
             if (amt >= 10000 || (sub.plan_id && sub.plan_id.includes('30'))) {
               planName = 'Kifurushi cha Mwezi 1';
               durationDays = 30;
@@ -643,7 +676,7 @@ async function fetchUserPayments(identifier: string): Promise<PaymentRecord[]> {
               orderId: subOrderId,
               phone: sub.phone_number || cleanPhone,
               amount: amt,
-              planId: sub.plan_id || (durationDays === 30 ? 'plan_30days' : durationDays === 7 ? 'plan_7days' : 'plan_2days'),
+              planId: sub.plan_id || (durationDays === 30 ? 'plan_30days' : durationDays === 7 ? 'plan_7days' : 'plan_1day'),
               planName,
               durationDays,
               status: 'completed',
@@ -3235,7 +3268,7 @@ app.get(['/api/subscription/check', '/api/subscription/status'], async (req: Req
         activeSub = {
           phone_number: cleanP,
           user_email: email || undefined,
-          plan_id: local.subscriptionPlan || 'plan_2days',
+          plan_id: local.subscriptionPlan || 'plan_1day',
           premium_status: 'active',
           expires_at: local.subscriptionExpiresAt
         };
@@ -3259,17 +3292,61 @@ app.get(['/api/subscription/check', '/api/subscription/status'], async (req: Req
   }
 });
 
-// 2.6 Secure Subscription Save / Sync for Client (Executes on server; zero client exposure of DB credentials)
+// 2.6 Secure Subscription Save / Sync for Client (Strictly requires verified completed orderId)
 app.post('/api/subscription/save', async (req: Request, res: Response) => {
-  const { phone, amount, email, orderId } = req.body;
-  if (!phone) {
+  const { phone, email, orderId } = req.body;
+  if (!phone || typeof phone !== 'string') {
     return res.status(400).json({ success: false, error: 'Namba ya simu inahitajika' });
+  }
+  if (!orderId || typeof orderId !== 'string' || orderId.trim().length < 3) {
+    return res.status(403).json({ success: false, error: 'Order ID ya malipo yaliyothibitishwa inahitajika.' });
   }
 
   try {
     const cleanPhone = normalizePhone(phone);
-    const numAmount = Number(amount) || 1000;
-    const subInfo = await saveOrExtendSupabaseSubscription(cleanPhone, numAmount, email, orderId);
+    const cleanOrderId = orderId.trim();
+    const cleanEmail = email && typeof email === 'string' ? email.trim().toLowerCase() : undefined;
+
+    let verifiedAmount: number | null = null;
+
+    // 1. Check already-verified local record for this exact orderId
+    const localPayment = paymentsStore[cleanOrderId];
+    if (localPayment && localPayment.status === 'completed') {
+      verifiedAmount = Number(localPayment.amount) || 1000;
+    }
+
+    // 2. Check Supabase nelitv_payments table for verified completed order
+    if (verifiedAmount === null && supabase) {
+      const { data: payRow } = await supabase
+        .from('nelitv_payments')
+        .select('order_id, amount, status, phone_number')
+        .eq('order_id', cleanOrderId)
+        .eq('status', 'completed')
+        .maybeSingle();
+      if (payRow && payRow.status === 'completed') {
+        verifiedAmount = Number(payRow.amount) || 1000;
+      }
+    }
+
+    // 3. Verify directly against HarakaPay server-side API
+    if (verifiedAmount === null && HARAKAPAY_API_KEY) {
+      const hpRes = await fetch(`${HARAKAPAY_BASE_URL}/api/v1/status/${encodeURIComponent(cleanOrderId)}`, {
+        headers: { 'X-API-Key': HARAKAPAY_API_KEY }
+      });
+      const hpData: any = await hpRes.json();
+      if (hpData?.success && hpData?.payment?.status === 'completed') {
+        verifiedAmount = Number(hpData.payment.amount) || 1000;
+      }
+    }
+
+    if (verifiedAmount === null) {
+      return res.status(403).json({
+        success: false,
+        error: 'Muamala huu haujathibitishwa kama uliokamilika na HarakaPay.'
+      });
+    }
+
+    const subInfo = await saveOrExtendSupabaseSubscription(cleanPhone, verifiedAmount, cleanEmail, cleanOrderId);
     return res.json({
       success: true,
       subscription: subInfo,
@@ -4133,14 +4210,36 @@ app.get('/api/developer/cdn-token', (_req: Request, res: Response) => {
 // 6. HarakaPay Collect Payment (USSD Push)
 app.post('/api/harakapay/collect', async (req: Request, res: Response) => {
   try {
-    const { phone, planId } = req.body;
-    if (!phone) {
+    if (!HARAKAPAY_API_KEY) {
+      return res.status(503).json({
+        success: false,
+        error: 'Huduma ya HarakaPay haijasanidiwa kwenye server. Tafadhali weka HARAKAPAY_API_KEY kwenye Settings → Secrets.'
+      });
+    }
+
+    const { phone, planId, email } = req.body;
+    if (!phone || typeof phone !== 'string') {
       return res.status(400).json({ success: false, error: 'Namba ya simu inahitajika' });
     }
 
     const cleanPhone = normalizePhone(phone);
-    const plan = VIFURUSHI_PLANS.find(p => p.id === planId) || VIFURUSHI_PLANS[0];
+    if (!/^0\d{9}$/.test(cleanPhone)) {
+      return res.status(400).json({
+        success: false,
+        error: 'Tafadhali weka namba sahihi ya simu ya Tanzania (mfano: 0712345678 au 0655123456).'
+      });
+    }
 
+    const normalizedPlanId = planId === 'plan_2days' ? 'plan_1day' : planId;
+    const plan = VIFURUSHI_PLANS.find(p => p.id === normalizedPlanId);
+    if (!plan) {
+      return res.status(400).json({
+        success: false,
+        error: 'Kifurushi kilichochaguliwa hakitambuliki. Chagua Siku 1 (1,000), Wiki 1 (3,000), au Mwezi 1 (10,000 TSh).'
+      });
+    }
+
+    const cleanEmail = email && typeof email === 'string' ? email.trim().toLowerCase() : undefined;
     const description = `NeliTv: ${plan.name} (${plan.durationText}) kwa namba ${cleanPhone}`;
 
     // Get current host for webhook if available
@@ -4148,7 +4247,7 @@ app.post('/api/harakapay/collect', async (req: Request, res: Response) => {
     const protocol = req.protocol === 'https' || req.get('x-forwarded-proto') === 'https' ? 'https' : 'http';
     const webhookUrl = `${protocol}://${host}/api/harakapay/webhook`;
 
-    console.log(`[HarakaPay] Sending collect request: phone=${cleanPhone}, amount=${plan.priceTsh}`);
+    console.log(`[HarakaPay] Sending collect request: phone=${cleanPhone}, amount=${plan.priceTsh}, plan=${plan.id}`);
 
     const response = await fetch(`${HARAKAPAY_BASE_URL}/api/v1/collect`, {
       method: 'POST',
@@ -4165,13 +4264,13 @@ app.post('/api/harakapay/collect', async (req: Request, res: Response) => {
     });
 
     const data: any = await response.json();
-    console.log('[HarakaPay Response]', data);
+    console.log('[HarakaPay Response]', data?.success, data?.order_id || data?.message);
 
     if (data.success && data.order_id) {
       const record: PaymentRecord = {
         orderId: data.order_id,
         phone: cleanPhone,
-        amount: data.amount || plan.priceTsh,
+        amount: plan.priceTsh,
         planId: plan.id,
         planName: plan.name,
         durationDays: plan.durationDays,
@@ -4191,7 +4290,8 @@ app.post('/api/harakapay/collect', async (req: Request, res: Response) => {
             .upsert({
               order_id: data.order_id,
               phone_number: cleanPhone,
-              amount: data.amount || plan.priceTsh,
+              user_email: cleanEmail || null,
+              amount: plan.priceTsh,
               plan_id: plan.id,
               status: 'pending',
               payment_method: 'harakapay',
@@ -4207,7 +4307,7 @@ app.post('/api/harakapay/collect', async (req: Request, res: Response) => {
       return res.json({
         success: true,
         orderId: data.order_id,
-        amount: data.amount || plan.priceTsh,
+        amount: plan.priceTsh,
         message: data.message || 'USSD push imetumwa kwenye simu yako. Tafadhali ingiza PIN kuthibitisha.',
         phone: cleanPhone,
         plan: plan
@@ -4217,36 +4317,21 @@ app.post('/api/harakapay/collect', async (req: Request, res: Response) => {
       const isOngoingUssd = /on\s*going\s*ussd|ongoing\s*ussd|another\s*on\s*going/i.test(rawErr);
 
       if (isOngoingUssd) {
-        // User's phone already received a USSD prompt and the session is waiting for PIN
         const existingPending = Object.values(paymentsStore)
           .filter(p => p.phone === cleanPhone && (p.status === 'pending' || (Date.now() - new Date(p.createdAt).getTime()) < 10 * 60 * 1000))
           .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())[0];
 
-        const orderIdToUse = existingPending ? existingPending.orderId : `HP-ACTIVE-${Date.now()}`;
-        if (!existingPending) {
-          paymentsStore[orderIdToUse] = {
-            orderId: orderIdToUse,
+        if (existingPending) {
+          return res.json({
+            success: true,
+            orderId: existingPending.orderId,
+            amount: existingPending.amount || plan.priceTsh,
+            message: 'Kuna ombi la USSD ambalo tayari lipo wazi kwenye simu yako! Tafadhali fungua simu yako uweke PIN ya malipo.',
             phone: cleanPhone,
-            amount: plan.priceTsh,
-            planId: plan.id,
-            planName: plan.name,
-            durationDays: plan.durationDays,
-            status: 'pending',
-            createdAt: new Date().toISOString()
-          };
-          persistData();
+            plan: plan,
+            isOngoingSession: true
+          });
         }
-
-        console.log(`[HarakaPay] Ongoing USSD session for ${cleanPhone}. Routing to order ${orderIdToUse}`);
-        return res.json({
-          success: true,
-          orderId: orderIdToUse,
-          amount: (existingPending && existingPending.amount) || plan.priceTsh,
-          message: 'Kuna ombi la USSD ambalo tayari lipo wazi kwenye simu yako! Tafadhali fungua simu yako uweke PIN ya malipo.',
-          phone: cleanPhone,
-          plan: plan,
-          isOngoingSession: true
-        });
       }
 
       return res.status(400).json({
@@ -4266,17 +4351,29 @@ app.post('/api/harakapay/collect', async (req: Request, res: Response) => {
 // 6b. HarakaPay Resend USSD Push (Multi USSD Push support)
 app.post('/api/harakapay/resend-push', async (req: Request, res: Response) => {
   try {
-    const { phone, planId, amount } = req.body;
-    if (!phone) {
+    if (!HARAKAPAY_API_KEY) {
+      return res.status(503).json({
+        success: false,
+        error: 'Huduma ya HarakaPay haijasanidiwa kwenye server. Tafadhali weka HARAKAPAY_API_KEY kwenye Settings → Secrets.'
+      });
+    }
+
+    const { phone, planId, email } = req.body;
+    if (!phone || typeof phone !== 'string') {
       return res.status(400).json({ success: false, error: 'Namba ya simu inahitajika' });
     }
 
     const cleanPhone = normalizePhone(phone);
-    let plan = VIFURUSHI_PLANS.find(p => p.id === planId);
-    if (!plan && amount) {
-      plan = VIFURUSHI_PLANS.find(p => p.priceTsh === Number(amount));
+    if (!/^0\d{9}$/.test(cleanPhone)) {
+      return res.status(400).json({
+        success: false,
+        error: 'Tafadhali weka namba sahihi ya simu ya Tanzania.'
+      });
     }
-    if (!plan) plan = VIFURUSHI_PLANS[0];
+
+    const normalizedPlanId = planId === 'plan_2days' ? 'plan_1day' : planId;
+    const plan = VIFURUSHI_PLANS.find(p => p.id === normalizedPlanId) || VIFURUSHI_PLANS[0];
+    const cleanEmail = email && typeof email === 'string' ? email.trim().toLowerCase() : undefined;
 
     const description = `NeliTv (Tuma Tena): ${plan.name} kwa namba ${cleanPhone}`;
     const host = req.get('host') || 'localhost:3000';
@@ -4300,13 +4397,13 @@ app.post('/api/harakapay/resend-push', async (req: Request, res: Response) => {
     });
 
     const data: any = await response.json();
-    console.log('[HarakaPay Resend Response]', data);
+    console.log('[HarakaPay Resend Response]', data?.success, data?.order_id || data?.message);
 
     if (data.success && data.order_id) {
       const record: PaymentRecord = {
         orderId: data.order_id,
         phone: cleanPhone,
-        amount: data.amount || plan.priceTsh,
+        amount: plan.priceTsh,
         planId: plan.id,
         planName: plan.name,
         durationDays: plan.durationDays,
@@ -4318,10 +4415,27 @@ app.post('/api/harakapay/resend-push', async (req: Request, res: Response) => {
       paymentsStore[data.order_id] = record;
       persistData();
 
+      if (supabase) {
+        try {
+          await supabase
+            .from('nelitv_payments')
+            .upsert({
+              order_id: data.order_id,
+              phone_number: cleanPhone,
+              user_email: cleanEmail || null,
+              amount: plan.priceTsh,
+              plan_id: plan.id,
+              status: 'pending',
+              payment_method: 'harakapay',
+              created_at: new Date().toISOString()
+            }, { onConflict: 'order_id' });
+        } catch {}
+      }
+
       return res.json({
         success: true,
         orderId: data.order_id,
-        amount: data.amount || plan.priceTsh,
+        amount: plan.priceTsh,
         message: 'Ombi jipya la USSD limetumwa kwenye simu yako! Tafadhali weka PIN sasa.',
         phone: cleanPhone,
         plan: plan
@@ -4331,14 +4445,10 @@ app.post('/api/harakapay/resend-push', async (req: Request, res: Response) => {
       const isOngoingUssd = /on\s*going\s*ussd|ongoing\s*ussd|another\s*on\s*going/i.test(rawErr);
 
       if (isOngoingUssd) {
-        return res.json({
-          success: true,
-          orderId: `HP-RESEND-${Date.now()}`,
-          amount: plan.priceTsh,
-          message: 'Ombi la USSD bado lipo wazi kwenye simu yako! Tafadhali angalia skrini ya simu yako na uweke PIN ya malipo, au subiri sekunde 30 kabla ya kutuma tena.',
-          phone: cleanPhone,
-          plan: plan,
-          isOngoingSession: true
+        return res.status(409).json({
+          success: false,
+          isOngoingSession: true,
+          error: 'Ombi la USSD bado lipo wazi kwenye simu yako! Tafadhali angalia skrini ya simu yako na uweke PIN ya malipo, au subiri sekunde 30 kabla ya kutuma tena.'
         });
       }
 
@@ -4359,14 +4469,29 @@ app.post('/api/harakapay/resend-push', async (req: Request, res: Response) => {
 // 7. HarakaPay Check Payment Status (supports both /status and /check-status)
 app.get(['/api/harakapay/status/:orderId', '/api/harakapay/check-status/:orderId'], async (req: Request, res: Response) => {
   try {
-    const { orderId } = req.params;
+    const orderId = String(req.params.orderId || '').trim();
     if (!orderId) {
       return res.status(400).json({ success: false, error: 'Order ID inahitajika' });
     }
 
-    console.log(`[HarakaPay] Checking status for order ${orderId}`);
+    const localRecord = paymentsStore[orderId];
+    if (localRecord && localRecord.status === 'completed') {
+      return res.json({
+        success: true,
+        orderId,
+        status: 'completed',
+        userUpdated: usersStore[localRecord.phone]
+      });
+    }
 
-    const response = await fetch(`${HARAKAPAY_BASE_URL}/api/v1/status/${orderId}`, {
+    if (!HARAKAPAY_API_KEY) {
+      return res.status(503).json({
+        success: false,
+        error: 'Huduma ya HarakaPay haijasanidiwa kwenye server.'
+      });
+    }
+
+    const response = await fetch(`${HARAKAPAY_BASE_URL}/api/v1/status/${encodeURIComponent(orderId)}`, {
       method: 'GET',
       headers: {
         'X-API-Key': HARAKAPAY_API_KEY
@@ -4374,19 +4499,17 @@ app.get(['/api/harakapay/status/:orderId', '/api/harakapay/check-status/:orderId
     });
 
     const data: any = await response.json();
-    console.log(`[HarakaPay Status Result for ${orderId}]`, data);
-
     const paymentInfo = data.payment || {};
     const status = paymentInfo.status || 'pending';
 
-    let localRecord = paymentsStore[orderId];
     if (localRecord) {
+      const wasCompleted = localRecord.status === 'completed';
       localRecord.status = status;
-      if (status === 'completed') {
+      if (status === 'completed' && !wasCompleted) {
         localRecord.completedAt = paymentInfo.completed_at || new Date().toISOString();
-        // Activate and save/extend subscription in Supabase and local store
-        await saveOrExtendSupabaseSubscription(localRecord.phone, localRecord.amount);
-        console.log(`[Subscription Activated via HarakaPay] User: ${localRecord.phone}, Amount: ${localRecord.amount}`);
+        const verifiedAmount = Number(paymentInfo.amount) || localRecord.amount;
+        await saveOrExtendSupabaseSubscription(localRecord.phone, verifiedAmount, undefined, orderId);
+        console.log(`[Subscription Activated via HarakaPay] User: ${localRecord.phone}, Amount: ${verifiedAmount}`);
       }
       persistData();
     }
@@ -4396,20 +4519,19 @@ app.get(['/api/harakapay/status/:orderId', '/api/harakapay/check-status/:orderId
 
     res.json({
       success: true,
-      orderId: orderId,
-      status: status,
+      orderId,
+      status,
       payment: paymentInfo,
-      elapsedSeconds: elapsedSeconds,
+      elapsedSeconds,
       userUpdated: localRecord && usersStore[localRecord.phone]
     });
   } catch (error: any) {
     console.error('[HarakaPay Status Check Error]', error);
-    // If external check fails, check local record
-    const local = paymentsStore[req.params.orderId];
+    const local = paymentsStore[String(req.params.orderId || '').trim()];
     if (local) {
       return res.json({
         success: true,
-        orderId: req.params.orderId,
+        orderId: local.orderId,
         status: local.status,
         fromLocal: true
       });
@@ -4424,12 +4546,12 @@ app.get(['/api/harakapay/status/:orderId', '/api/harakapay/check-status/:orderId
 // 8. One-Click Verification Endpoint for "Nimelipa" button
 // Checks HarakaPay, activates & extends subscription in Supabase, and syncs across devices
 app.post('/api/harakapay/verify-payment', async (req: Request, res: Response) => {
-  const { orderId, phone, amount, email } = req.body;
-  const cleanPhone = normalizePhone(phone || '');
-  const numAmount = Number(amount) || 1000;
+  const { orderId, phone, email } = req.body;
+  const cleanOrderId = typeof orderId === 'string' ? orderId.trim() : '';
+  const cleanPhone = normalizePhone(typeof phone === 'string' ? phone : '');
   const cleanEmail = email && typeof email === 'string' ? email.trim().toLowerCase() : undefined;
 
-  if (!orderId) {
+  if (!cleanOrderId) {
     return res.json({
       success: true,
       verified: false,
@@ -4438,71 +4560,71 @@ app.post('/api/harakapay/verify-payment', async (req: Request, res: Response) =>
     });
   }
 
-  // 1. Query HarakaPay status API in real-time for THIS EXACT orderId
-  try {
-    console.log(`[Verify-Payment] Checking real HarakaPay status for order ${orderId}`);
-    const response = await fetch(`${HARAKAPAY_BASE_URL}/api/v1/status/${orderId}`, {
-      headers: { 'X-API-Key': HARAKAPAY_API_KEY }
-    });
-    const data: any = await response.json();
-    console.log(`[Verify-Payment Result for ${orderId}]`, data);
-
-    if (data && data.success && data.payment) {
-      const paymentStatus = data.payment.status;
-      if (paymentStatus === 'completed') {
-        const verifiedAmount = data.payment.amount || numAmount;
-        const targetPhone = cleanPhone || normalizePhone(data.payment.phone || '');
-        const subInfo = await saveOrExtendSupabaseSubscription(targetPhone, verifiedAmount, cleanEmail, orderId);
-
-        if (paymentsStore[orderId]) {
-          paymentsStore[orderId].status = 'completed';
-          paymentsStore[orderId].completedAt = data.payment.completed_at || new Date().toISOString();
-          persistData();
-        }
-
-        return res.json({
-          success: true,
-          verified: true,
-          status: 'completed',
-          message: 'Malipo yako yamethibitishwa kikamilifu! Kifurushi chako kimewashwa.',
-          subscription: subInfo,
-          user: usersStore[targetPhone]
-        });
-      } else if (paymentStatus === 'failed') {
-        if (paymentsStore[orderId]) {
-          paymentsStore[orderId].status = 'failed';
-          persistData();
-        }
-        return res.json({
-          success: true,
-          verified: false,
-          status: 'failed',
-          message: 'Malipo yameshindikana au yamekataliwa. Tafadhali jaribu tena au tuma ombi jipya la USSD.'
-        });
-      } else {
-        // Still pending / user hasn't entered PIN yet
-        return res.json({
-          success: true,
-          verified: false,
-          status: 'pending',
-          message: 'Tafadhali ingiza namba yako ya siri (PIN) kwenye simu yako kukamilisha malipo, kisha bonyeza Nimelipa tena.'
-        });
-      }
-    }
-  } catch (err: any) {
-    console.warn('[HarakaPay verify error]', err.message);
-  }
-
-  // 2. Check local payments record strictly for THIS orderId
-  const local = paymentsStore[orderId];
+  // 1. Check local payments record strictly for THIS orderId
+  const local = paymentsStore[cleanOrderId];
   if (local && local.status === 'completed') {
+    const targetPhone = cleanPhone || local.phone;
     return res.json({
       success: true,
       verified: true,
       status: 'completed',
-      message: 'Malipo yamethibitishwa kikamilifu!',
-      user: usersStore[cleanPhone || local.phone]
+      message: 'Malipo yamethibitishwa kikamilifu! Matangazo yote yameondolewa.',
+      user: usersStore[targetPhone]
     });
+  }
+
+  // 2. Query HarakaPay status API in real-time for THIS EXACT orderId
+  if (HARAKAPAY_API_KEY) {
+    try {
+      const response = await fetch(`${HARAKAPAY_BASE_URL}/api/v1/status/${encodeURIComponent(cleanOrderId)}`, {
+        headers: { 'X-API-Key': HARAKAPAY_API_KEY }
+      });
+      const data: any = await response.json();
+
+      if (data && data.success && data.payment) {
+        const paymentStatus = data.payment.status;
+        if (paymentStatus === 'completed') {
+          const verifiedAmount = Number(data.payment.amount) || (local?.amount || 1000);
+          const targetPhone = cleanPhone || local?.phone || normalizePhone(data.payment.phone || '');
+          const subInfo = await saveOrExtendSupabaseSubscription(targetPhone, verifiedAmount, cleanEmail, cleanOrderId);
+
+          if (paymentsStore[cleanOrderId]) {
+            paymentsStore[cleanOrderId].status = 'completed';
+            paymentsStore[cleanOrderId].completedAt = data.payment.completed_at || new Date().toISOString();
+            persistData();
+          }
+
+          return res.json({
+            success: true,
+            verified: true,
+            status: 'completed',
+            message: 'Malipo yako yamethibitishwa kikamilifu! Chaneli zote zimefunguliwa na matangazo yameondolewa.',
+            subscription: subInfo,
+            user: usersStore[targetPhone]
+          });
+        } else if (paymentStatus === 'failed') {
+          if (paymentsStore[cleanOrderId]) {
+            paymentsStore[cleanOrderId].status = 'failed';
+            persistData();
+          }
+          return res.json({
+            success: true,
+            verified: false,
+            status: 'failed',
+            message: 'Malipo yameshindikana au yamekataliwa. Tafadhali jaribu tena au tuma ombi jipya la USSD.'
+          });
+        } else {
+          return res.json({
+            success: true,
+            verified: false,
+            status: 'pending',
+            message: 'Tafadhali ingiza namba yako ya siri (PIN) kwenye simu yako kukamilisha malipo, kisha bonyeza Nimelipa tena.'
+          });
+        }
+      }
+    } catch (err: any) {
+      console.warn('[HarakaPay verify error]', err.message);
+    }
   }
 
   // 3. Check Supabase nelitv_payments table strictly for THIS order_id
@@ -4511,23 +4633,33 @@ app.post('/api/harakapay/verify-payment', async (req: Request, res: Response) =>
       const { data: payRow } = await supabase
         .from('nelitv_payments')
         .select('*')
-        .eq('order_id', orderId)
+        .eq('order_id', cleanOrderId)
         .eq('status', 'completed')
         .maybeSingle();
 
       if (payRow) {
+        const targetPhone = cleanPhone || normalizePhone(payRow.phone_number || '');
+        const subInfo = await querySupabaseSubscription(targetPhone);
         return res.json({
           success: true,
           verified: true,
           status: 'completed',
-          message: 'Malipo yamethibitishwa kikamilifu!',
-          user: usersStore[cleanPhone]
+          message: 'Malipo yamethibitishwa kikamilifu! Matangazo yote yameondolewa.',
+          subscription: subInfo,
+          user: usersStore[targetPhone]
         });
       }
     } catch {}
   }
 
-  // STRICTLY NOT VERIFIED: If user did not put PIN, it stays pending and never passes!
+  if (!HARAKAPAY_API_KEY) {
+    return res.status(503).json({
+      success: false,
+      verified: false,
+      error: 'Huduma ya HarakaPay haijasanidiwa kwenye server. Tafadhali weka HARAKAPAY_API_KEY.'
+    });
+  }
+
   return res.json({
     success: true,
     verified: false,
@@ -4536,23 +4668,45 @@ app.post('/api/harakapay/verify-payment', async (req: Request, res: Response) =>
   });
 });
 
-// 9. HarakaPay Webhook callback receiver
-app.post('/api/harakapay/webhook', (req: Request, res: Response) => {
-  const { order_id, status, amount } = req.body;
-  console.log('[HarakaPay Webhook received]', req.body);
+// 9. HarakaPay Webhook callback receiver (Always re-verifies with HarakaPay API before activation)
+app.post('/api/harakapay/webhook', async (req: Request, res: Response) => {
+  const orderId = typeof req.body?.order_id === 'string' ? req.body.order_id.trim() : '';
+  if (!orderId) {
+    return res.status(400).json({ success: false, received: false, error: 'Missing order_id' });
+  }
 
-  if (order_id && status) {
-    const record = paymentsStore[order_id];
-    if (record) {
-      record.status = status;
-      if (status === 'completed') {
-        record.completedAt = new Date().toISOString();
-        saveOrExtendSupabaseSubscription(record.phone, record.amount).catch(e => {
-          console.warn('[Webhook Supabase sync err]', e);
-        });
+  if (!HARAKAPAY_API_KEY) {
+    return res.status(503).json({ success: false, received: false, error: 'HarakaPay API key not configured' });
+  }
+
+  try {
+    const verifyRes = await fetch(`${HARAKAPAY_BASE_URL}/api/v1/status/${encodeURIComponent(orderId)}`, {
+      headers: { 'X-API-Key': HARAKAPAY_API_KEY }
+    });
+    const verifyData: any = await verifyRes.json();
+    const verifiedStatus = verifyData?.payment?.status;
+
+    if (verifyData?.success && verifiedStatus) {
+      const record = paymentsStore[orderId];
+      if (record) {
+        const wasCompleted = record.status === 'completed';
+        record.status = verifiedStatus;
+        if (verifiedStatus === 'completed' && !wasCompleted) {
+          record.completedAt = verifyData.payment.completed_at || new Date().toISOString();
+          const verifiedAmount = Number(verifyData.payment.amount) || record.amount;
+          await saveOrExtendSupabaseSubscription(record.phone, verifiedAmount, undefined, orderId);
+        }
+        persistData();
+      } else if (verifiedStatus === 'completed') {
+        const hpPhone = normalizePhone(String(verifyData.payment.phone || ''));
+        const hpAmount = Number(verifyData.payment.amount) || 1000;
+        if (hpPhone.length >= 10) {
+          await saveOrExtendSupabaseSubscription(hpPhone, hpAmount, undefined, orderId);
+        }
       }
-      persistData();
     }
+  } catch (e: any) {
+    console.warn('[HarakaPay Webhook Verification Error]', e?.message || e);
   }
 
   res.json({ success: true, received: true });
@@ -4560,6 +4714,9 @@ app.post('/api/harakapay/webhook', (req: Request, res: Response) => {
 
 // 10. HarakaPay Balance endpoint
 app.get('/api/harakapay/balance', async (_req: Request, res: Response) => {
+  if (!HARAKAPAY_API_KEY) {
+    return res.status(503).json({ success: false, error: 'HARAKAPAY_API_KEY haijasanidiwa kwenye server.' });
+  }
   try {
     const response = await fetch(`${HARAKAPAY_BASE_URL}/api/v1/balance`, {
       headers: { 'X-API-Key': HARAKAPAY_API_KEY }
@@ -4569,6 +4726,29 @@ app.get('/api/harakapay/balance', async (_req: Request, res: Response) => {
   } catch (err: any) {
     res.status(500).json({ success: false, error: err.message });
   }
+});
+
+// 10b. HarakaPay Integration Status (non-secret booleans, plans & available server routes)
+app.get('/api/harakapay/config', (_req: Request, res: Response) => {
+  res.json({
+    success: true,
+    configured: Boolean(HARAKAPAY_API_KEY),
+    supabaseConnected: Boolean(supabase),
+    baseUrl: HARAKAPAY_BASE_URL,
+    plans: VIFURUSHI_PLANS,
+    endpoints: {
+      collect: '/api/harakapay/collect',
+      resendPush: '/api/harakapay/resend-push',
+      status: '/api/harakapay/status/:orderId',
+      checkStatus: '/api/harakapay/check-status/:orderId',
+      verifyPayment: '/api/harakapay/verify-payment',
+      webhook: '/api/harakapay/webhook',
+      balance: '/api/harakapay/balance',
+      subscriptionCheck: '/api/subscription/check',
+      subscriptionSave: '/api/subscription/save',
+      paymentsHistory: '/api/payments/history'
+    }
+  });
 });
 
 // 11. Dynamic Sitemap Generator for Google Search Console & SEO

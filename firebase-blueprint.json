@@ -1,0 +1,79 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated NeliTv user profile metadata mirrored alongside Supabase subscriptions.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the user."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Normalized email address of the user."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "User display name."
+        },
+        "phone": {
+          "type": "string",
+          "description": "Optional linked Tanzania mobile money phone number."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the profile was last updated."
+        }
+      },
+      "required": ["uid", "email", "updatedAt"]
+    },
+    "PaymentRecord": {
+      "title": "PaymentRecord",
+      "description": "Read-only mirror of a HarakaPay payment record verified by the server and stored in Supabase nelitv_payments.",
+      "type": "object",
+      "properties": {
+        "orderId": {
+          "type": "string",
+          "description": "HarakaPay order ID."
+        },
+        "phone": {
+          "type": "string",
+          "description": "Mobile money phone number used for payment."
+        },
+        "amount": {
+          "type": "number",
+          "description": "Paid amount in TSh (1000, 3000, or 10000)."
+        },
+        "planId": {
+          "type": "string",
+          "enum": ["plan_1day", "plan_2days", "plan_7days", "plan_30days"],
+          "description": "Selected subscription plan ID."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "completed", "failed"],
+          "description": "Verified payment status."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Payment creation timestamp."
+        }
+      },
+      "required": ["orderId", "amount", "planId", "status", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profile document keyed by Firebase Auth UID. Paid subscriptions remain authoritative in Supabase."
+    },
+    "/users/{userId}/payments/{orderId}": {
+      "schema": { "$ref": "#/entities/PaymentRecord" },
+      "description": "Owner-readable payment records subcollection. Client writes are disabled to prevent tampering."
+    }
+  }
+}

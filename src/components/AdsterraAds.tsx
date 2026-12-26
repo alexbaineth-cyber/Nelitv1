@@ -1,5 +1,6 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { RefreshCw, ShieldAlert, X } from 'lucide-react';
+import { useAuth } from '../context/AuthContext.tsx';
 
 /**
  * Official Adsterra Production Units for NeliTv (https://nelitv.online)
@@ -162,6 +163,7 @@ export const AdsterraBanner: React.FC<AdsterraBannerProps> = ({
   className = '',
   onStatusChange,
 }) => {
+  const { isAdFree } = useAuth();
   const cfg = BANNER_UNITS[variant];
   const uid = useId();
   const [status, setStatus] = useState<'probing' | 'filled' | 'empty'>('probing');
@@ -169,10 +171,14 @@ export const AdsterraBanner: React.FC<AdsterraBannerProps> = ({
   const srcDoc = useMemo(() => buildBannerSrcDoc(cfg, uid), [cfg, uid]);
 
   useEffect(() => {
-    onStatusChange?.(status);
-  }, [status, onStatusChange]);
+    onStatusChange?.(isAdFree ? 'empty' : status);
+  }, [isAdFree, status, onStatusChange]);
 
   useEffect(() => {
+    if (isAdFree) {
+      setStatus('empty');
+      return;
+    }
     setStatus('probing');
 
     const onMessage = (event: MessageEvent) => {
@@ -191,9 +197,9 @@ export const AdsterraBanner: React.FC<AdsterraBannerProps> = ({
       window.removeEventListener('message', onMessage);
       clearTimeout(fallbackTimeout);
     };
-  }, [uid, variant]);
+  }, [isAdFree, uid, variant]);
 
-  if (status === 'empty') {
+  if (isAdFree || status === 'empty') {
     return null;
   }
 
@@ -247,6 +253,7 @@ export const AdsterraResponsiveBanner: React.FC<AdsterraResponsiveBannerProps> =
   className = '',
   mode = 'full',
 }) => {
+  const { isAdFree } = useAuth();
   const [variant, setVariant] = useState<AdsterraBannerVariant>(() => {
     if (typeof window === 'undefined') return mode === 'compact' ? '468x60' : '728x90';
     const w = window.innerWidth;
@@ -256,6 +263,7 @@ export const AdsterraResponsiveBanner: React.FC<AdsterraResponsiveBannerProps> =
   });
 
   useEffect(() => {
+    if (isAdFree) return;
     const updateVariant = () => {
       const w = window.innerWidth;
       if (mode === 'full' && w >= 780) {
@@ -270,7 +278,11 @@ export const AdsterraResponsiveBanner: React.FC<AdsterraResponsiveBannerProps> =
     updateVariant();
     window.addEventListener('resize', updateVariant);
     return () => window.removeEventListener('resize', updateVariant);
-  }, [mode]);
+  }, [isAdFree, mode]);
+
+  if (isAdFree) {
+    return null;
+  }
 
   return <AdsterraBanner variant={variant} className={className} />;
 };
@@ -288,6 +300,7 @@ interface AdsterraGridCardProps {
 export const AdsterraGridCard: React.FC<AdsterraGridCardProps> = ({
   className = '',
 }) => {
+  const { isAdFree } = useAuth();
   const uid = useId();
   const hostRef = useRef<HTMLDivElement>(null);
   const [inView, setInView] = useState(false);
@@ -298,16 +311,17 @@ export const AdsterraGridCard: React.FC<AdsterraGridCardProps> = ({
   });
 
   useEffect(() => {
+    if (isAdFree) return;
     const update = () => {
       setVariant(window.innerWidth >= 640 ? '300x250' : '320x50');
     };
     window.addEventListener('resize', update);
     return () => window.removeEventListener('resize', update);
-  }, []);
+  }, [isAdFree]);
 
   // Observe preceding ChannelCard so only visible/nearby slots load iframes
   useEffect(() => {
-    if (inView) return;
+    if (isAdFree || inView) return;
     const targetEl = hostRef.current?.previousElementSibling || hostRef.current;
     if (!targetEl || typeof IntersectionObserver === 'undefined') {
       setInView(true);
@@ -326,13 +340,13 @@ export const AdsterraGridCard: React.FC<AdsterraGridCardProps> = ({
 
     observer.observe(targetEl);
     return () => observer.disconnect();
-  }, [inView]);
+  }, [isAdFree, inView]);
 
   const cfg = BANNER_UNITS[variant];
   const srcDoc = useMemo(() => buildBannerSrcDoc(cfg, uid), [cfg, uid]);
 
   useEffect(() => {
-    if (!inView) return;
+    if (isAdFree || !inView) return;
     setStatus('probing');
 
     const onMessage = (event: MessageEvent) => {
@@ -351,9 +365,9 @@ export const AdsterraGridCard: React.FC<AdsterraGridCardProps> = ({
       window.removeEventListener('message', onMessage);
       clearTimeout(fallbackTimeout);
     };
-  }, [inView, uid, variant]);
+  }, [isAdFree, inView, uid, variant]);
 
-  if (status === 'empty') {
+  if (isAdFree || status === 'empty') {
     return null;
   }
 
@@ -680,6 +694,10 @@ export const AdsterraNativeBanner: React.FC<AdsterraNativeBannerProps> = ({
   className = '',
   mode = 'dom',
 }) => {
+  const { isAdFree } = useAuth();
+  if (isAdFree) {
+    return null;
+  }
   if (mode === 'iframe') {
     return <AdsterraNativeIframeSlot className={className} />;
   }
@@ -703,6 +721,7 @@ interface AdsterraFullscreenBannerProps {
 export const AdsterraFullscreenBanner: React.FC<AdsterraFullscreenBannerProps> = ({
   isFullscreen,
 }) => {
+  const { isAdFree } = useAuth();
   const [dismissed, setDismissed] = useState(false);
   const [cycleKey, setCycleKey] = useState(0);
   const [bannerStatus, setBannerStatus] = useState<'probing' | 'filled' | 'empty'>('probing');
@@ -712,28 +731,29 @@ export const AdsterraFullscreenBanner: React.FC<AdsterraFullscreenBannerProps> =
   });
 
   useEffect(() => {
+    if (isAdFree) return;
     const updateVariant = () => {
       setVariant(window.innerWidth >= 490 ? '468x60' : '320x50');
     };
     updateVariant();
     window.addEventListener('resize', updateVariant);
     return () => window.removeEventListener('resize', updateVariant);
-  }, []);
+  }, [isAdFree]);
 
   // Reset every time fullscreen toggles off/on so entering fullscreen always shows fresh
   useEffect(() => {
-    if (!isFullscreen) {
+    if (isAdFree || !isFullscreen) {
       setDismissed(false);
       setBannerStatus('probing');
       return;
     }
     setDismissed(false);
     setCycleKey((k) => k + 1);
-  }, [isFullscreen]);
+  }, [isAdFree, isFullscreen]);
 
   // Every 15 minutes while in fullscreen: automatically re-display banner even if closed
   useEffect(() => {
-    if (!isFullscreen || !dismissed) return;
+    if (isAdFree || !isFullscreen || !dismissed) return;
     const reopenTimer = setTimeout(() => {
       setDismissed(false);
       setBannerStatus('probing');
@@ -741,9 +761,9 @@ export const AdsterraFullscreenBanner: React.FC<AdsterraFullscreenBannerProps> =
     }, FIFTEEN_MINUTES_MS);
 
     return () => clearTimeout(reopenTimer);
-  }, [isFullscreen, dismissed]);
+  }, [isAdFree, isFullscreen, dismissed]);
 
-  if (!isFullscreen || dismissed) {
+  if (isAdFree || !isFullscreen || dismissed) {
     return null;
   }
 
@@ -800,12 +820,14 @@ function removeAdsterraGlobalScriptsFromDom() {
 export const AdsterraGlobalScripts: React.FC<AdsterraGlobalScriptsProps> = ({
   enabled = true,
 }) => {
+  const { isAdFree } = useAuth();
+  const effectiveEnabled = enabled && !isAdFree;
   const [adBlockerDetected, setAdBlockerDetected] = useState(false);
   const [noticeDismissed, setNoticeDismissed] = useState(false);
   const [retrySeed, setRetrySeed] = useState(0);
 
   useEffect(() => {
-    if (!enabled || typeof window === 'undefined') {
+    if (!effectiveEnabled || typeof window === 'undefined') {
       setAdBlockerDetected(false);
       removeAdsterraGlobalScriptsFromDom();
       return;
@@ -891,9 +913,9 @@ export const AdsterraGlobalScripts: React.FC<AdsterraGlobalScriptsProps> = ({
       if (bait?.parentNode) bait.parentNode.removeChild(bait);
       removeAdsterraGlobalScriptsFromDom();
     };
-  }, [enabled, retrySeed]);
+  }, [effectiveEnabled, retrySeed]);
 
-  if (!enabled || !adBlockerDetected || noticeDismissed) {
+  if (!effectiveEnabled || !adBlockerDetected || noticeDismissed) {
     return null;
   }
 
