@@ -1,0 +1,1174 @@
+{
+    "channels": [
+        {
+            "id": "7a52341c-471f-4274-928b-61d27f150e68",
+            "name": "Azam Sport 1",
+            "logo_url": "https://i.imgur.com/cPHNLqH.png",
+            "stream_type": "dash",
+            "category": "SPORTS",
+            "featured": false,
+            "access_tier": "vip",
+            "status": "active"
+        },
+        {
+            "id": "fe7074e7-f891-4bb3-b220-1b3b7ea34c87",
+            "name": "Azam Sport 2",
+            "logo_url": "https://i.imgur.com/9qaaCO6.png",
+            "stream_type": "dash",
+            "category": "SPORTS",
+            "featured": false,
+            "access_tier": "vip",
+            "status": "active"
+        },
+        {
+            "id": "4430a8a4-3cdb-4936-a0ed-691aa8a1e048",
+            "name": "Azam Sport 3",
+            "logo_url": "https://i.imgur.com/Ro0uesR.png",
+            "stream_type": "dash",
+            "category": "SPORTS",
+            "featured": false,
+            "access_tier": "vip",
+            "status": "active"
+        },
+        {
+            "id": "252ae3b7-46a8-41d4-a158-75ea87bbf03a",
+            "name": "Azam Sport 4",
+            "logo_url": "https://i.imgur.com/Qlt35Jy.png",
+            "stream_type": "dash",
+            "category": "SPORTS",
+            "featured": false,
+            "access_tier": "vip",
+            "status": "active"
+        },
+        {
+            "id": "fs_azam_sport_5",
+            "name": "Azam Sport 5",
+            "logo_url": "https://i.ibb.co/Zz2KHTRp/944294.jpg",
+            "stream_type": "dash",
+            "category": "SPORTS",
+            "featured": false,
+            "access_tier": "vip",
+            "status": "active"
+        },
+        {
+            "id": "f5fda6d8-f6da-42b2-bcb9-37d7be2e2bba",
+            "name": "Sinema Zetu",
+            "logo_url": "https://i.imgur.com/mz2juIq.png",
+            "stream_type": "dash",
+            "category": "MOVIES",
+            "featured": false,
+            "access_tier": "vip",
+            "status": "active"
+        },
+        {
+            "id": "fs_azam_one",
+            "name": "Azam One",
+            "logo_url": "https://i.ibb.co/xt5jCrYL/813256.png",
+            "stream_type": "dash",
+            "category": "LOCAL",
+            "featured": false,
+            "access_tier": "vip",
+            "status": "active"
+        },
+        {
+            "id": "fs_azam_two",
+            "name": "Azam Two",
+            "logo_url": "https://i.ibb.co/RTK4BM3p/313047.png",
+            "stream_type": "dash",
+            "category": "LOCAL",
+            "featured": false,
+            "access_tier": "vip",
+            "status": "active"
+        },
+        {
+            "id": "38c2abf2-3e3a-48bb-985f-ab68e22549fd",
+            "name": "UTV",
+            "logo_url": "https://i.imgur.com/nupId22.png",
+            "stream_type": "dash",
+            "category": "LOCAL",
+            "featured": false,
+            "access_tier": "vip",
+            "status": "active"
+        },
+        {
+            "id": "433dbf41-f7b9-4881-ab55-d47ecd75e095",
+            "name": "CROWN 👑 TV",
+            "logo_url": "https://i.imgur.com/G1xO5lR.jpeg",
+            "stream_type": "dash",
+            "category": "MOVIES",
+            "featured": false,
+            "access_tier": "vip",
+            "status": "active"
+        },
+        {
+            "id": "26703627-c7dc-4d42-b612-64dafa5e61e7",
+            "name": "KIX MOVIE",
+            "logo_url": "https://i.imgur.com/zWcUAdb.png",
+            "stream_type": "dash",
+            "category": "MOVIES",
+            "featured": false,
+            "access_tier": "vip",
+            "status": "active"
+        },
+        {
+            "id": "0d015da8-3618-4a11-9416-c3896d44d1a6",
+            "name": "TV3 Sports",
+            "logo_url": "https://i.imgur.com/0eZa0qh.png",
+            "stream_type": "dash",
+            "category": "SPORTS",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "vr_crowntv1",
+            "name": "Crown TV1",
+            "logo_url": "https://aztv.mr.videoready.tv/videoready/azam/image/fetch/f_auto,fl_lossy,q_75,h_auto,w_400/https://ds.aztv.videoready.tv/util/1780655037342-CROWNTV1-PosterImage.png",
+            "stream_type": "dash",
+            "category": "LOCAL",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "vr_ntvkenya",
+            "name": "NTV Kenya",
+            "logo_url": "https://aztv.mr.videoready.tv/videoready/azam/image/fetch/f_auto,fl_lossy,q_75,h_auto,w_400/https://ds.aztv.videoready.tv/util/1776930807562-NTV-PosterImage.png",
+            "stream_type": "dash",
+            "category": "LOCAL",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "vr_ntvuganda",
+            "name": "NTV Uganda",
+            "logo_url": "https://aztv.mr.videoready.tv/videoready/azam/image/fetch/f_auto,fl_lossy,q_75,h_auto,w_400/https://ds.aztv.videoready.tv/util/1752571852669-ntvugandaposter.png",
+            "stream_type": "dash",
+            "category": "LOCAL",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "vr_aljazeeraenglish",
+            "name": "Al Jazeera",
+            "logo_url": "https://aztv.mr.videoready.tv/videoready/azam/image/fetch/f_auto,fl_lossy,q_75,h_auto,w_400/https://ds.aztv.videoready.tv/util/1746269407079-AlJazeeraEnglish_posterImage.png",
+            "stream_type": "dash",
+            "category": "NEWS",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "vr_africanews",
+            "name": "Africa News",
+            "logo_url": "https://aztv.mr.videoready.tv/videoready/azam/image/fetch/f_auto,fl_lossy,q_75,h_auto,w_400/https://ds.aztv.videoready.tv/util/1752570288768-AfricanNews_PosterImage.png",
+            "stream_type": "dash",
+            "category": "NEWS",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "vr_cgtn",
+            "name": "CGTN",
+            "logo_url": "https://aztv.mr.videoready.tv/videoready/azam/image/fetch/f_auto,fl_lossy,q_75,h_auto,w_400/https://ds.aztv.videoready.tv/util/1746270299599-CGTN_posterImage.png",
+            "stream_type": "dash",
+            "category": "NEWS",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "vr_nickelodeon",
+            "name": "Nickelodeon",
+            "logo_url": "https://aztv.mr.videoready.tv/videoready/azam/image/fetch/f_auto,fl_lossy,q_75,h_auto,w_400/https://ds.aztv.videoready.tv/util/1745864792758-Nickelodeon_posterImage.png",
+            "stream_type": "dash",
+            "category": "KIDS",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "vr_fixandfoxi",
+            "name": "Fix & Foxi",
+            "logo_url": "https://aztv.mr.videoready.tv/videoready/azam/image/fetch/f_auto,fl_lossy,q_75,h_auto,w_400/https://ds.aztv.videoready.tv/util/1746280324580-FixFox_posterImage.png",
+            "stream_type": "dash",
+            "category": "KIDS",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "vr_sonymax",
+            "name": "Sony Max",
+            "logo_url": "https://aztv.mr.videoready.tv/videoready/azam/image/fetch/f_auto,fl_lossy,q_75,h_auto,w_400/https://ds.aztv.videoready.tv/util/1790400078672-SONYMAX-PosterImage.png",
+            "stream_type": "dash",
+            "category": "MOVIES",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "vr_sonyentertainment",
+            "name": "Sony Entertainment",
+            "logo_url": "https://aztv.mr.videoready.tv/videoready/azam/image/fetch/f_auto,fl_lossy,q_75,h_auto,w_400/https://ds.aztv.videoready.tv/util/1790400146208-SONYSET-PosterImage.png",
+            "stream_type": "dash",
+            "category": "MOVIES",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "vr_colorsmena",
+            "name": "Colors Mena",
+            "logo_url": "https://aztv.mr.videoready.tv/videoready/azam/image/fetch/f_auto,fl_lossy,q_75,h_auto,w_400/https://ds.aztv.videoready.tv/util/1746272840373-Colors_posterImage.png",
+            "stream_type": "dash",
+            "category": "MOVIES",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "vr_ninatv",
+            "name": "Nina TV",
+            "logo_url": "https://aztv.mr.videoready.tv/videoready/azam/image/fetch/f_auto,fl_lossy,q_75,h_auto,w_400/https://ds.aztv.videoready.tv/util/1752572699057-minatvposter.png",
+            "stream_type": "dash",
+            "category": "MOVIES",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "vr_romanzaafrica",
+            "name": "Romanza Africa",
+            "logo_url": "https://aztv.mr.videoready.tv/videoready/azam/image/fetch/f_auto,fl_lossy,q_75,h_auto,w_400/https://ds.aztv.videoready.tv/util/1752572916632-RomanzaAfrica_posterImage_.png",
+            "stream_type": "dash",
+            "category": "MOVIES",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "vr_foodies",
+            "name": "Foodies",
+            "logo_url": "https://aztv.mr.videoready.tv/videoready/azam/image/fetch/f_auto,fl_lossy,q_75,h_auto,w_400/https://ds.aztv.videoready.tv/util/1752572313510-Foodies_posterImage_.png",
+            "stream_type": "dash",
+            "category": "ENTERTAINMENT",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "vr_kstv",
+            "name": "KSTV",
+            "logo_url": "https://aztv.mr.videoready.tv/videoready/azam/image/fetch/f_auto,fl_lossy,q_75,h_auto,w_400/https://ds.aztv.videoready.tv/util/1752572599116-KSTC_posterImage_.png",
+            "stream_type": "dash",
+            "category": "LOCAL",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "vr_ktv",
+            "name": "KTV",
+            "logo_url": "https://aztv.mr.videoready.tv/videoready/azam/image/fetch/f_auto,fl_lossy,q_75,h_auto,w_400/https://ds.aztv.videoready.tv/image/live/KTV_POSTER.png",
+            "stream_type": "dash",
+            "category": "LOCAL",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "vr_keyonatv",
+            "name": "KeYona TV",
+            "logo_url": "https://aztv.mr.videoready.tv/videoready/azam/image/fetch/f_auto,fl_lossy,q_75,h_auto,w_400/https://ds.aztv.videoready.tv/util/1752572452210-KeyonaTv_posterImage_.png",
+            "stream_type": "dash",
+            "category": "LOCAL",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "vr_ariseandshine",
+            "name": "Arise and Shine",
+            "logo_url": "https://aztv.mr.videoready.tv/videoready/azam/image/fetch/f_auto,fl_lossy,q_75,h_auto,w_400/https://ds.aztv.videoready.tv/util/1782254763489-1754312188774-AriseandShine_posterImagecopy2.png",
+            "stream_type": "dash",
+            "category": "LOCAL",
+            "featured": false,
+            "access_tier": "vip",
+            "status": "active"
+        },
+        {
+            "id": "vr_channel44",
+            "name": "Channel 44",
+            "logo_url": "https://aztv.mr.videoready.tv/videoready/azam/image/fetch/f_auto,fl_lossy,q_75,h_auto,w_400/https://ds.aztv.videoready.tv/util/1752572231942-Channel44_posterImage_.png",
+            "stream_type": "dash",
+            "category": "LOCAL",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "vr_horizontv",
+            "name": "HorizonTV",
+            "logo_url": "https://aztv.mr.videoready.tv/videoready/azam/image/fetch/f_auto,fl_lossy,q_75,h_auto,w_400/https://ds.aztv.videoready.tv/image/live/HORIZONTV_POSTER.png",
+            "stream_type": "dash",
+            "category": "LOCAL",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "vr_kbstv",
+            "name": "KBS TV",
+            "logo_url": "https://aztv.mr.videoready.tv/videoready/azam/image/fetch/f_auto,fl_lossy,q_75,h_auto,w_400/https://ds.aztv.videoready.tv/util/1752572403586-KBSTV_posterImage_.png",
+            "stream_type": "dash",
+            "category": "LOCAL",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "vr_salttv",
+            "name": "Salt TV",
+            "logo_url": "https://aztv.mr.videoready.tv/videoready/azam/image/fetch/f_auto,fl_lossy,q_75,h_auto,w_400/https://ds.aztv.videoready.tv/util/1752572974888-SaltTv_posterImage_.png",
+            "stream_type": "dash",
+            "category": "LOCAL",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "vr_toptv",
+            "name": "Top TV",
+            "logo_url": "https://aztv.mr.videoready.tv/videoready/azam/image/fetch/f_auto,fl_lossy,q_75,h_auto,w_400/https://ds.aztv.videoready.tv/util/1752573066469-TopTv_posterImage_.png",
+            "stream_type": "dash",
+            "category": "LOCAL",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "74d78477-811c-42af-b7e6-941f8976ec78",
+            "name": "B4U Movies",
+            "logo_url": "https://dtil.tmsimg.com/assets/s140063_ld_h9_aa.png?lock=720x540",
+            "stream_type": "hls",
+            "category": "MOVIES",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "04d0ee05-f5e4-4b20-904e-cca31510e886",
+            "name": "Bein Sports Extra",
+            "logo_url": "https://i.imgur.com/TTxh9tZ.png",
+            "stream_type": "hls",
+            "category": "SPORTS",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "f8e955a6-fe05-4e60-9387-25d3ef2ffb81",
+            "name": "CNN",
+            "logo_url": "https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/international/cnn-international-int.png",
+            "stream_type": "hls",
+            "category": "NEWS",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "516f3314-ae31-42e0-89c9-118ebaa3df5f",
+            "name": "PREMIER SPORT 1",
+            "logo_url": "https://i.imgur.com/XqGEeSE.png",
+            "stream_type": "dash",
+            "category": "SPORTS",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "d0a5a6ea-053e-453f-a3e8-961325d2d2a9",
+            "name": "BEIN SPORT 3",
+            "logo_url": "https://i.imgur.com/UYSMao3.png",
+            "stream_type": "dash",
+            "category": "SPORTS",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "68b06c2e-3c88-4bb7-9ff6-15c5913c3ed1",
+            "name": "PREMIER SPORT",
+            "logo_url": "https://i.imgur.com/BURPHzI.png",
+            "stream_type": "dash",
+            "category": "SPORTS",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "e2beb14b-259e-4811-b832-74af9149373e",
+            "name": "CBEEBIES",
+            "logo_url": "https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/united-kingdom/bbc-cbeebies-uk.png",
+            "stream_type": "hls",
+            "category": "GENERAL",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "44691bce-8917-4d82-a6ee-ef92b59d3a3d",
+            "name": "CARTOON",
+            "logo_url": "https://i.imgur.com/Jzsu0u3.png",
+            "stream_type": "hls",
+            "category": "KIDS",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "d6218ad5-f79d-45bc-b570-35d07cc8bfce",
+            "name": "PREMIER SPORT 2",
+            "logo_url": "https://i.imgur.com/yOn6CxZ.png",
+            "stream_type": "dash",
+            "category": "SPORTS",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "7a4b8d2b-6ec6-484c-b83d-62c15c7a9761",
+            "name": "WWE",
+            "logo_url": "https://i.imgur.com/PbENHJw.png",
+            "stream_type": "hls",
+            "category": "GENERAL",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "805650cf-992e-4b94-b31f-0b3cf57c84a1",
+            "name": "CHAMPION 🏆 LEAGUE",
+            "logo_url": "https://i.imgur.com/WjHSrHN.png",
+            "stream_type": "dash",
+            "category": "GENERAL",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "76301f0d-699c-4a42-b04b-5b87d5690d43",
+            "name": "BEINSPORT 2 ¹",
+            "logo_url": "https://i.imgur.com/vUJZSvs.png",
+            "stream_type": "dash",
+            "category": "SPORTS",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "81ded24c-e532-41ed-b440-7d89fb149d8b",
+            "name": "BEINSPORT 3²",
+            "logo_url": "https://i.imgur.com/UYSMao3.png",
+            "stream_type": "dash",
+            "category": "SPORTS",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "fs_baby_tv",
+            "name": "Baby TV",
+            "logo_url": "https://i.ibb.co/9HBRGTzS/71981.jpg",
+            "stream_type": "dash",
+            "category": "KIDS",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "f3ec6953-d9c5-4f34-9358-0a7031ebf992",
+            "name": "PERRY DRAMA",
+            "logo_url": "https://images.pluto.tv/channels/64eddc3485efec00085b0369/colorLogoPNG.png",
+            "stream_type": "hls",
+            "category": "GENERAL",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "a98c3acb-0007-4991-af02-1863e554c3eb",
+            "name": "REDBULL TV",
+            "logo_url": "https://images.pluto.tv/channels/5e7cb84a172a0f0007da69e4/colorLogoPNG.png",
+            "stream_type": "hls",
+            "category": "GENERAL",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "5650864a-c131-4068-9402-b4cae45294da",
+            "name": "VCTV",
+            "logo_url": "https://i.imgur.com/cdNR430.png",
+            "stream_type": "hls",
+            "category": "GENERAL",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "fs_viki_rakuten",
+            "name": "VIKI RAKUTEN TV",
+            "logo_url": "https://i.ibb.co/0yJc4jpc/351873.png",
+            "stream_type": "hls",
+            "category": "MOVIES",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "34f4710a-8faf-4bc6-ac9d-5b01bfb69dcd",
+            "name": "BBC DRAMA",
+            "logo_url": "https://i.imgur.com/HctHhLL.png",
+            "stream_type": "hls",
+            "category": "NEWS",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "24c88d8e-1690-4f65-b29b-c8be321bb370",
+            "name": "UFC",
+            "logo_url": "https://i.ibb.co/ZRW2wrnQ/644770.png",
+            "stream_type": "hls",
+            "category": "GENERAL",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "1ea9dfae-5aef-456b-9367-0a6dda0c9979",
+            "name": "CANAL MOTOR",
+            "logo_url": "https://i.imgur.com/nCAt3QN.png",
+            "stream_type": "hls",
+            "category": "GENERAL",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "afa6d859-eb36-446e-b241-aee347da280b",
+            "name": "BARCA TV",
+            "logo_url": "https://i.imgur.com/d8x7c8i.png",
+            "stream_type": "hls",
+            "category": "GENERAL",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "1848ffb1-57db-43b9-a6de-cf60cad9526e",
+            "name": "TNT SPORTS 1 HD",
+            "logo_url": "https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/united-kingdom/tnt-sports-1-uk.png?raw=true",
+            "stream_type": "dash",
+            "category": "SPORTS",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "0bc3994d-59a1-41bf-afce-8cf52f7cec61",
+            "name": "Fox Mexico",
+            "logo_url": "https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/mexico/fox-sports-premium-mx.png",
+            "stream_type": "dash",
+            "category": "GENERAL",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "d3f52135-c433-4fbc-9217-bd2b80cd8e2c",
+            "name": "TRACE URBAN",
+            "logo_url": "https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/france/trace-urban-fr.png",
+            "stream_type": "hls",
+            "category": "GENERAL",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "11310d53-e0ae-4906-961a-896674bc7eb2",
+            "name": "FIFA TV",
+            "logo_url": "https://i.ibb.co/LhpwRm8V/GB3800009-F0-20251028-T010335-SQUARE.png",
+            "stream_type": "hls",
+            "category": "SPORTS",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "09080e0b-7e23-4144-8c33-0b2ec172a0bd",
+            "name": "Mr Bean Channel",
+            "logo_url": "https://m.media-amazon.com/images/M/MV5BZmY2OGQ4MTAtYTRkMy00NmYxLThlZTktOGE1NTRmNDVlZmI4XkEyXkFqcGc@._V1_FMjpg_UX1000_.jpg",
+            "stream_type": "hls",
+            "category": "GENERAL",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "b6c8ca6e-2bc2-4625-9d0a-8abf41873b36",
+            "name": "Mahaasin TV",
+            "logo_url": "https://i.imgur.com/wdfdKvC.png",
+            "stream_type": "hls",
+            "category": "GENERAL",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "633d91a6-3450-49cd-8fa9-a76f98f7544f",
+            "name": "TV Muslim Thailand",
+            "logo_url": "https://i.imgur.com/aCFpuzW.png",
+            "stream_type": "hls",
+            "category": "LOCAL",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "dbd4c301-d382-49f6-9395-cbce45e3721c",
+            "name": "Top Gear",
+            "logo_url": "https://m.media-amazon.com/images/M/MV5BMTA3ODdlZDYtZDk4NC00MDc2LWE2MGYtYmMxNGI0NWQ4NDFjXkEyXkFqcGc@._V1_.jpg",
+            "stream_type": "hls",
+            "category": "GENERAL",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "a6bc5279-8bd9-494c-b3b2-d68d11aceaf4",
+            "name": "Bongo Play",
+            "logo_url": "https://i.imgur.com/3b4XUNB.png",
+            "stream_type": "hls",
+            "category": "GENERAL",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "ea0034dd-c634-41af-a74c-5d4b4a68b98f",
+            "name": "History Channel",
+            "logo_url": "https://yt3.googleusercontent.com/WRT3nzkXXvD7CYXS2p_6pEZpPL9g2gJfOAFE-f0PTMawVdXJhaXvoIXpVOeb6qAlSENwfzVvMnQ=s900-c-k-c0x00ffffff-no-rj",
+            "stream_type": "hls",
+            "category": "GENERAL",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "def17535-4c32-4d00-ad54-7b5b6f274bd6",
+            "name": "BBC Earth",
+            "logo_url": "https://yt3.googleusercontent.com/4aOOdq9yagLxasYPhdG7qQEVP-nrcmqoFD74N-dxw9ctOxXZtuSTTZKGzNsx-Nn0OqzVGnPZUA=s900-c-k-c0x00ffffff-no-rj",
+            "stream_type": "hls",
+            "category": "NEWS",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "f360548b-9bc0-415a-8c98-02dace09ca48",
+            "name": "Dodoma TV",
+            "logo_url": "https://i.imgur.com/bLq9eFa.png",
+            "stream_type": "hls",
+            "category": "GENERAL",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "a103b850-5926-4d2c-924f-0ea6907e7fac",
+            "name": "BONGO TV",
+            "logo_url": "https://iili.io/BQkAVdG.md.jpg",
+            "stream_type": "hls",
+            "category": "GENERAL",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "e651b735-2504-4aca-8948-e0f2330943b2",
+            "name": "Baby Shark Tv",
+            "logo_url": "https://supersimple.com/wp-content/uploads/2016/11/songs_babyshark_thumbnail_supersimpleapp_en-1200w-blog.jpg",
+            "stream_type": "hls",
+            "category": "KIDS",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "b538df9b-319a-4ca2-85b2-d2ca62afeb6c",
+            "name": "Fail Army",
+            "logo_url": "https://play-lh.googleusercontent.com/6lf3VLBfx7Ev6oPcMnj3p7RWSlvS5VXOZ7NFR7gJteFt-R6sDG3-952zkPIKBCL8pQ",
+            "stream_type": "hls",
+            "category": "GENERAL",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "13ca200d-dba7-4e3b-92fa-10d9e5feaa31",
+            "name": "Super Premier",
+            "logo_url": "https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/united-kingdom/hd/premier-sports-1-hd-uk.png",
+            "stream_type": "dash",
+            "category": "SPORTS",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "b93e2acd-9182-45b1-bf4e-984df5c4a4b4",
+            "name": "Wild N out",
+            "logo_url": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcT0887AtYTT3v00MqC92uHKhrjc_-60ouXE2g&s",
+            "stream_type": "hls",
+            "category": "GENERAL",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "7c867f33-87ab-4674-809e-766275839449",
+            "name": "Super Cup",
+            "logo_url": "/channel-logos/super-cup.svg",
+            "stream_type": "dash",
+            "category": "GENERAL",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "fa898ff1-3021-47c2-9885-ff21da75873d",
+            "name": "Dry Bar Comedy",
+            "logo_url": "https://vhx.imgix.net/drybarcomedy/assets/249a0dde-d421-4f55-93ed-2e1b2078eeea.png?fit=max&h=84&q=92&w=400",
+            "stream_type": "hls",
+            "category": "GENERAL",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "c60cda03-4928-47b2-a50d-93773f877c6e",
+            "name": "WILD ANIMALS",
+            "logo_url": "https://cdn.uc.assets.prezly.com/6408ad7c-97c2-4c99-b964-d305a14acad6/",
+            "stream_type": "hls",
+            "category": "LOCAL",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "5367c1ac-24d6-4b95-99bd-7687793faa3e",
+            "name": "Ebenezer Tv",
+            "logo_url": "https://yt3.googleusercontent.com/zf0lJQNsddJtSWcg4ny_4_eADHleiL6G1qoBzB7gb0Eb_pEry95LkMZYdJBvRDXxDzxc4FXSJQ=s900-c-k-c0x00ffffff-no-rj",
+            "stream_type": "hls",
+            "category": "GENERAL",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "9352b66a-4ef9-4164-af78-ff5644ead3fc",
+            "name": "Soweto Tv",
+            "logo_url": "https://admango.cdn.mangomolo.com/analytics/uploads/188/67ed724c60.jpg?width=960",
+            "stream_type": "hls",
+            "category": "GENERAL",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "4101c1be-e349-4805-b513-11dac0b631ff",
+            "name": "Bloom Originals",
+            "logo_url": "https://assets.bwbx.io/images/users/iqjWHBFdfxIU/iX_Ax9KHmyvU/v0/400x-1.webp",
+            "stream_type": "hls",
+            "category": "GENERAL",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "511c4e2f-3038-4721-8a58-ab742e30a585",
+            "name": "Wild earth",
+            "logo_url": "https://www.wordsworth.co.za/cdn/shop/files/193477_429446_678ef281a21da3.84576097_9781399624329_400x336.jpg?v=1745480279",
+            "stream_type": "hls",
+            "category": "GENERAL",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "baf6f9fa-08e0-4694-a12d-0aa724d4c782",
+            "name": "Ava Movies",
+            "logo_url": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcSuwbq6Gf3Roqv4X8a_XbSRYtjcQfGv8z6kQg&s",
+            "stream_type": "hls",
+            "category": "MOVIES",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "5c806ab9-d593-4049-a876-49dbd0c0a98d",
+            "name": "Fail Army International",
+            "logo_url": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQoobxofdR49KNYjD8U0kohov3LJiMaP4gSZw&s",
+            "stream_type": "hls",
+            "category": "GENERAL",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "3d656e0a-98ed-49fe-b2c4-6759542e3385",
+            "name": "MTv",
+            "logo_url": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcTN-B_v_Kn5IVffJA2tBe5GZPEyvu8U7cvfYQ&s",
+            "stream_type": "hls",
+            "category": "MUSIC",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "b5fd415f-b5e8-4a98-aeee-3817892f74e8",
+            "name": "Food Channel",
+            "logo_url": "https://yt3.googleusercontent.com/WFDgj-mHxfhBNy7kHsQA1jskutLrDAnQzdNJGofkxZwB7VydTMqxgwZC3gNQoQWol2xMbf8mxw=s900-c-k-c0x00ffffff-no-rj",
+            "stream_type": "hls",
+            "category": "GENERAL",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "6b7c5f13-5583-43ff-9605-25e681768614",
+            "name": "3ABN",
+            "logo_url": "https://yt3.googleusercontent.com/ytc/AIdro_kleM5ToQWss0eqzEHpTB9WgaQOB07SH-VkfreUtXYwDw=s900-c-k-c0x00ffffff-no-rj",
+            "stream_type": "hls",
+            "category": "GENERAL",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "5ebe98c3-d4b7-48c3-b844-ed5e1cd32fad",
+            "name": "Gravitas Movies",
+            "logo_url": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcR4wfZ6ZT2TM53NisefB8mBoX9JynBNnT8pNMTnrTTrfznC2BmjNh-RCvyb&s=10",
+            "stream_type": "hls",
+            "category": "MOVIES",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "f253aea6-47ad-43ed-8382-6785da6b8093",
+            "name": "Hope Tv",
+            "logo_url": "https://image.roku.com/developer_channels/prod/3f98a475d87caa110f14e1ba78a6d28a19a713b57e0de9fde40b5555fcb23831.png",
+            "stream_type": "hls",
+            "category": "GENERAL",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "02b5aac9-1643-4820-9edf-44dd7a727aff",
+            "name": "Fear Factor",
+            "logo_url": "https://m.media-amazon.com/images/M/MV5BMWU0YWNmYjQtNmQ5NC00MjFkLThmZjAtNWI0NDk2MjY1NjQ1XkEyXkFqcGc@._V1_FMjpg_UX1000_.jpg",
+            "stream_type": "hls",
+            "category": "GENERAL",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "50206292-29ec-416e-9f55-af7e0252716f",
+            "name": "Lego Kids",
+            "logo_url": "https://www.lego.com/cdn/cs/set/assets/bltaacd0455fb35fd48/Best-LEGO-animated-TV-series-for-kids_01_Article-Image.png?fit=crop&quality=80&width=700&dpr=1",
+            "stream_type": "hls",
+            "category": "KIDS",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "02f3a58b-b363-4526-b18d-06d8fa23b895",
+            "name": "Sports Xtra",
+            "logo_url": "https://i.ibb.co/HT49GPmB/XTRA-2.png",
+            "stream_type": "dash",
+            "category": "SPORTS",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "28bec0c4-b8cd-48ba-ba43-7665ba1cfb40",
+            "name": "Ridicolous Tv",
+            "logo_url": "https://m.media-amazon.com/images/M/MV5BZDNjZjVkM2ItMDQ2MS00MGY5LTkwMWYtOGVlY2IxMWExZDg4XkEyXkFqcGc@._V1_FMjpg_UX1000_.jpg",
+            "stream_type": "hls",
+            "category": "GENERAL",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "68385d7f-a436-4332-a082-a8b4cba1b3c1",
+            "name": "LOVE NATURE",
+            "logo_url": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcScn51b4c5vMQ-LDs-qlAhw7bffhP6FqlmfJmYJ2Zy2ugqONprxN0uh0Do&s=10",
+            "stream_type": "hls",
+            "category": "GENERAL",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "2e77e6b7-e13d-47ca-af1c-37f83d1f6333",
+            "name": "E-Sports",
+            "logo_url": "https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/germany/esports1-de.png",
+            "stream_type": "dash",
+            "category": "SPORTS",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "48d73631-1af8-4fcf-8cb0-99dcdd9e4bfd",
+            "name": "One-Sports",
+            "logo_url": "https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/philippines/one-sports-ph.png",
+            "stream_type": "dash",
+            "category": "SPORTS",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "827fac6e-acfd-4031-b8c4-ea54c3133904",
+            "name": "Starz Play Sports 1",
+            "logo_url": "https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/united-kingdom/starz-uk.png",
+            "stream_type": "dash",
+            "category": "SPORTS",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "6167e821-082f-49c6-9057-5d4fcd2f9b6b",
+            "name": "Starz Play Sports 2",
+            "logo_url": "https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/united-kingdom/starz-uk.png",
+            "stream_type": "dash",
+            "category": "SPORTS",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "3186ae6f-8098-4792-b7e5-691fc7e964c9",
+            "name": "Starz Play Sports 3",
+            "logo_url": "https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/united-kingdom/starz-uk.png",
+            "stream_type": "dash",
+            "category": "SPORTS",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "BeIN_Sports_Extra",
+            "name": "BeIN Sports Extra",
+            "logo_url": "https://i.imgur.com/TTxh9tZ.png",
+            "stream_type": "hls",
+            "category": "SPORTS",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "TEST_ELKMPT",
+            "name": "SPORTS BRASILIA",
+            "logo_url": "https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/brazil/tv-brasil-br.png",
+            "stream_type": "hls",
+            "category": "SPORTS",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "TESOLOL",
+            "name": "Bek Sports",
+            "logo_url": "https://i.imgur.com/BURPHzI.png",
+            "stream_type": "hls",
+            "category": "SPORTS",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "WEROOLRP",
+            "name": "Sport Itali 1",
+            "logo_url": "https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/italy/hd/sportitalia-hd-it.png",
+            "stream_type": "hls",
+            "category": "SPORTS",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "sport_22498U123GF09887FYT",
+            "name": "CBS",
+            "logo_url": "https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/united-states/cbs-news-us.png",
+            "stream_type": "hls",
+            "category": "NEWS",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "sport_IUYTRKJHGFDSAYT",
+            "name": "RS SPORTS 2HD",
+            "logo_url": "https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/brazil/sportv2-br.png",
+            "stream_type": "hls",
+            "category": "SPORTS",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "sport_IUYTRKJHGF87654328987654DSAYT",
+            "name": "RS SPORTS 3HD",
+            "logo_url": "https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/brazil/sportv3-br.png",
+            "stream_type": "hls",
+            "category": "SPORTS",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "sport_IUYTRK123465432JHGF87654328987654DSAYT",
+            "name": "RS SPORTS 5HD",
+            "logo_url": "https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/brazil/x-sports-br.png",
+            "stream_type": "hls",
+            "category": "SPORTS",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "sportnhjfgREW",
+            "name": "FIFA+ Spain",
+            "logo_url": "https://i.imgur.com/n14aT2g.png",
+            "stream_type": "hls",
+            "category": "SPORTS",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "sporgjsgtREW",
+            "name": "FIFA+ United States",
+            "logo_url": "https://i.imgur.com/n14aT2g.png",
+            "stream_type": "hls",
+            "category": "SPORTS",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "spo237784rt_2",
+            "name": "FIFA+ German",
+            "logo_url": "https://i.imgur.com/n14aT2g.png",
+            "stream_type": "hls",
+            "category": "SPORTS",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "sportrtefj_2",
+            "name": "FIFA+ French",
+            "logo_url": "https://i.imgur.com/n14aT2g.png",
+            "stream_type": "hls",
+            "category": "SPORTS",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "spoaxfvbkirt_2",
+            "name": "GAME+",
+            "logo_url": "https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/canada/game-plus-ca.png",
+            "stream_type": "hls",
+            "category": "SPORTS",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "sporifxbtgjfhfg_2",
+            "name": "ABN Bible Movies",
+            "logo_url": "https://i.imgur.com/HctHhLL.png",
+            "stream_type": "hls",
+            "category": "MOVIES",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "CHINtuA_SPORT",
+            "name": "Sport Itali 2",
+            "logo_url": "https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/italy/hd/sportitalia-live24-hd-it.png",
+            "stream_type": "hls",
+            "category": "SPORTS",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "CHINA_SPORjgyiT",
+            "name": "ESPN 8 THE ECHO",
+            "logo_url": "https://i.imgur.com/HiBrysh.png",
+            "stream_type": "hls",
+            "category": "SPORTS",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "CHINA_SPORrysgxT",
+            "name": "Bahrain Sports 2",
+            "logo_url": "https://i.imgur.com/ZkuZmIo.png",
+            "stream_type": "hls",
+            "category": "SPORTS",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "sport_2249eydv8U123GF09887FYT",
+            "name": "BBC News",
+            "logo_url": "https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/united-kingdom/bbc-news-uk.png",
+            "stream_type": "hls",
+            "category": "NEWS",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        },
+        {
+            "id": "TEST_EMPPOIUTY",
+            "name": "AUGE SPORT TV",
+            "logo_url": "https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/brazil/premiere-br.png",
+            "stream_type": "hls",
+            "category": "SPORTS",
+            "featured": false,
+            "access_tier": "free",
+            "status": "active"
+        }
+    ]
+}

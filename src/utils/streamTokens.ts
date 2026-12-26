@@ -306,6 +306,10 @@ export function warmLiveCdnToken(): void {
 
 // Generate the exact playable URL for any channel
 export function buildPlayableStreamUrl(channel: Channel, tokenData: CdnTokenData): string {
+  if (channel.streamFormat === 'embed' || channel.embedUrl || !channel.streamUrl) {
+    return channel.embedUrl || channel.streamUrl || '';
+  }
+
   const isAzamStream =
     channel.isAzam ||
     channel.streamUrl.includes('azamtvltd.co.tz') ||

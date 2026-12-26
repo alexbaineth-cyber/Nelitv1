@@ -323,9 +323,12 @@ function persistAbrBandwidthEstimate(bps: number) {
   }, [channel.audioUrl]);
 
   const isEmbedded = channel.streamFormat === 'embed' || Boolean(channel.embedUrl);
+  const embedSrc = (channel.embedUrl || (channel.streamFormat === 'embed' ? channel.streamUrl : '') || '').trim();
+  const isMissingEmbed = channel.streamFormat === 'embed' && !embedSrc;
 
   // Token keeper only runs if using a temporary expiring azamtvltd host (permanent cdn77 never expires)
   useEffect(() => {
+    if (isEmbedded || !channel.streamUrl) return;
     const isAzam =
       channel.isAzam ||
       channel.streamUrl.includes('azamtvltd.co.tz') ||
@@ -350,6 +353,15 @@ function persistAbrBandwidthEstimate(bps: number) {
   // Main Stream Loader - 0ms instant startup, background loading, live-edge safe, zero 1-min black screen
   useEffect(() => {
     let isMounted = true;
+    if (isEmbedded) {
+      hasFirstFrameRef.current = true;
+      setHasFirstFrame(true);
+      setIsBuffering(false);
+      setErrorMessage(null);
+      setNeedsUserTapToPlay(false);
+      setIsPlaying(!isMissingEmbed);
+      return;
+    }
     const video = videoRef.current;
     if (!video) return;
 
@@ -512,9 +524,11 @@ function persistAbrBandwidthEstimate(bps: number) {
       };
 
       const isAzam =
-        channel.isAzam ||
-        channel.streamUrl.includes('azamtvltd.co.tz') ||
-        channel.streamUrl.includes('cdn77.org');
+        !isEmbedded &&
+        Boolean(channel.streamUrl) &&
+        (channel.isAzam ||
+          channel.streamUrl.includes('azamtvltd.co.tz') ||
+          channel.streamUrl.includes('cdn77.org'));
       let targetUrl = channel.streamUrl;
       let hasTriedAlternateProvider = false;
       let hasTriedProxyFallback = false;
@@ -1723,13 +1737,40 @@ function persistAbrBandwidthEstimate(bps: number) {
     >
       {/* HTML5 Video Element or Embedded Iframe */}
       {isEmbedded ? (
-        <iframe
-          src={channel.embedUrl || channel.streamUrl}
-          className="w-full h-full border-0 object-contain bg-black pointer-events-auto"
-          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
-          allowFullScreen
-          title={channel.name}
-        />
+        embedSrc ? (
+          <iframe
+            src={embedSrc}
+            className="w-full h-full border-0 object-contain bg-black pointer-events-auto"
+            allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
+            allowFullScreen
+            scrolling="no"
+            title={channel.name}
+          />
+        ) : (
+          <div className="w-full h-full flex flex-col items-center justify-center bg-[#0b0e14] text-center px-6 gap-3">
+            {channel.thumbnailUrl && (
+              <img
+                src={channel.thumbnailUrl}
+                alt={channel.name}
+                referrerPolicy="no-referrer"
+                className="w-20 h-20 rounded-2xl object-contain bg-white/5 p-2 border border-white/10"
+              />
+            )}
+            <p className="text-base font-bold text-white">{channel.name}</p>
+            <p className="text-xs text-slate-400 max-w-sm">
+              Embed code ya kituo hiki haijawekwa bado. Chagua kituo kingine au jaribu Azam One.
+            </p>
+            {fallbackChannel && onSwitchChannel && fallbackChannel.id !== channel.id && (
+              <button
+                onClick={() => onSwitchChannel(fallbackChannel)}
+                className="mt-1 py-2 px-5 rounded-xl bg-[#1ce783] hover:bg-[#18cf75] text-[#04120b] font-bold text-xs flex items-center gap-2 transition cursor-pointer"
+              >
+                <ArrowRight className="w-4 h-4" />
+                <span>Tazama {fallbackChannel.name}</span>
+              </button>
+            )}
+          </div>
+        )
       ) : (
         <>
           {/* Ambient Channel Backdrop with Live Filling Percentage while stream connects */}

@@ -1248,6 +1248,9 @@ function tokenizeManagedStreamUrl(rawUrl: string, tokenData: CdnTokenRecord): st
 }
 
 function buildDefaultAzamChannelUrl(ch: typeof CHANNELS_DATA[number], tokenData: CdnTokenRecord): string {
+  if (ch.streamFormat === 'embed' || ch.embedUrl || !ch.streamUrl) {
+    return ch.embedUrl || ch.streamUrl || '';
+  }
   const host = tokenData.cdnHost.replace(/\/+$/, '');
   if (
     !ch.isAzam &&
@@ -1333,6 +1336,31 @@ function buildLiveAzamChannelForApp(
     };
   }
 
+  // Embed-mode Azam channels (no DRM, no CDN tokens, no ClearKeys)
+  if ((ch.streamFormat === 'embed' || ch.embedUrl) && !hasServerOverride) {
+    const embedTarget = (ch.embedUrl || ch.streamUrl || '').trim();
+    const isEmbedOnline = Boolean(embedTarget) && ch.isActive !== false;
+    return {
+      ...ch,
+      slug,
+      streamFormat: 'embed' as const,
+      encryptionType: 'none' as const,
+      clearKeys: undefined,
+      embedUrl: embedTarget,
+      streamUrl: embedTarget,
+      tokenizedUrl: embedTarget,
+      isOnline: isEmbedOnline,
+      preferProxy: false,
+      hasServerOverride: false,
+      activeSource: embedTarget ? 'embed' : 'none',
+      backupStreamUrls: [],
+      latencyMs: embedTarget ? 1 : null,
+      drmScheme: 'none',
+      drmInfo: null,
+      proxyStreamUrl: ''
+    };
+  }
+
   const defaultUrl = buildDefaultAzamChannelUrl(ch, tokenData);
   const candidates = getOrderedCandidatesForChannel(
     ch,
@@ -1362,7 +1390,7 @@ function buildLiveAzamChannelForApp(
       ? true
       : healthRec
       ? healthRec.online
-      : ch.isActive !== false;
+      : Boolean(effectiveUrl) && ch.isActive !== false;
 
   const backupStreamUrls = candidates.slice(1).map((c) => ({
     url: c.url,
@@ -1397,7 +1425,9 @@ function buildLiveAzamChannelForApp(
           }
         : null,
     codecProfile: 'avc1+mp4a',
-    proxyStreamUrl: `${PUBLIC_SITE_URL}/api/proxy-stream?url=${encodeURIComponent(effectiveUrl)}&pt=${encodeURIComponent(proxyTicket)}&directSegments=1`
+    proxyStreamUrl: effectiveUrl
+      ? `${PUBLIC_SITE_URL}/api/proxy-stream?url=${encodeURIComponent(effectiveUrl)}&pt=${encodeURIComponent(proxyTicket)}&directSegments=1`
+      : ''
   };
 }
 
@@ -1961,8 +1991,12 @@ app.get(['/baynithalex/api/azam-resolver', '/api/v1/apps/nelitv/azam-resolver'],
   const managed = CHANNELS_DATA.filter((ch) => isManagedAzamChannel(ch)).map((rawCh) => {
     const built = liveChannels.find((c) => c.id === rawCh.id) || buildLiveAzamChannelForApp(rawCh, tokenData, proxyTicket);
     const aliases = getChannelMatchAliases(rawCh);
-    const directUrl = built.tokenizedUrl || built.streamUrl;
-    const proxyFallbackUrl = `${PUBLIC_SITE_URL}/api/proxy-stream?url=${encodeURIComponent(directUrl)}&pt=${encodeURIComponent(proxyTicket)}&directSegments=1`;
+    const directUrl = built.tokenizedUrl || built.streamUrl || '';
+    const embedUrl = built.streamFormat === 'embed' ? (built.embedUrl || directUrl) : '';
+    const proxyFallbackUrl =
+      directUrl && built.streamFormat !== 'embed'
+        ? `${PUBLIC_SITE_URL}/api/proxy-stream?url=${encodeURIComponent(directUrl)}&pt=${encodeURIComponent(proxyTicket)}&directSegments=1`
+        : '';
 
     return {
       id: built.id,
@@ -1970,8 +2004,9 @@ app.get(['/baynithalex/api/azam-resolver', '/api/v1/apps/nelitv/azam-resolver'],
       name: built.name,
       aliases,
       managedByServer: true,
-      activeSource: (built as any).activeSource || 'default-cdn',
+      activeSource: (built as any).activeSource || (built.streamFormat === 'embed' ? 'embed' : 'default-cdn'),
       streamFormat: built.streamFormat,
+      embedUrl,
       directUrl,
       streamUrl: directUrl,
       tokenizedUrl: directUrl,

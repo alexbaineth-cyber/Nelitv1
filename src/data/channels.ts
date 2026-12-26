@@ -2,49 +2,7 @@ export interface ClearKeysMap {
   [keyId: string]: string;
 }
 
-export const ALL_KNOWN_CLEAR_KEYS: ClearKeysMap = {
-  // Azam Sports 1 HD
-  "c31df1600afc33799ecac543331803f2": "dd2101530e222f545997d4c553787f85",
-  "c31df160-0afc-3379-9eca-c543331803f2": "dd2101530e222f545997d4c553787f85",
-  // Azam Sports 2 HD
-  "739e7499125b31cc9948da8057b84cf9": "1b7d44d798c351acc02f33ddfbb7682a",
-  "739e7499-125b-31cc-9948-da8057b84cf9": "1b7d44d798c351acc02f33ddfbb7682a",
-  // Azam Sports 3 HD
-  "2f12d7b889de381a9fb5326ca3aa166d": "51c2d733a54306fdf89acd4c9d4f6005",
-  "2f12d7b8-89de-381a-9fb5-326ca3aa166d": "51c2d733a54306fdf89acd4c9d4f6005",
-  // Azam Sports 4 HD
-  "fbcac74e355b3b5d9b6cbc56c7597dbf": "5f980e872b378d88b46f656a806205c3",
-  "fbcac74e-355b-3b5d-9b6c-bc56c7597dbf": "5f980e872b378d88b46f656a806205c3",
-  // Azam One
-  "b5cbe1bb5acf3c7f9995be428245cfcd": "89f1188a11e5e000d4443eb27ca378e1",
-  "b5cbe1bb-5acf-3c7f-9995-be428245cfcd": "89f1188a11e5e000d4443eb27ca378e1",
-  // Azam Two
-  "18f515fd536b3e728e9844e77d9f0fa8": "c96dfd9b65560f87a1a95b8aeda0432d",
-  "18f515fd-536b-3e72-8e98-44e77d9f0fa8": "c96dfd9b65560f87a1a95b8aeda0432d",
-  // Sinema Zetu
-  "d628ae37a8f0336b970f250d9699461e": "1194c3d60bb494aabe9114ca46c2738e",
-  "d628ae37-a8f0-336b-970f-250d9699461e": "1194c3d60bb494aabe9114ca46c2738e",
-  // ZBC 2
-  "f38b03549d023f3a883997328537bf4d": "90f9d2d9cc26009c437905692ad70730",
-  "f38b0354-9d02-3f3a-8839-97328537bf4d": "90f9d2d9cc26009c437905692ad70730",
-  // ZBC (Both Live KID 90215182... and legacy KID e91fec14...)
-  "902151820a5d3092900813d64b469805": "79884fad0dbfcdc43d3e33c82a1f1cfa",
-  "90215182-0a5d-3092-9008-13d64b469805": "79884fad0dbfcdc43d3e33c82a1f1cfa",
-  "e91fec140bc5316f919b4dc9c16287d7": "79884fad0dbfcdc43d3e33c82a1f1cfa",
-  "e91fec14-0bc5-316f-919b-4dc9c16287d7": "79884fad0dbfcdc43d3e33c82a1f1cfa",
-  // UTV
-  "31b8fc6289fe3ca698588a59d845160c": "f8c4e73f419cb80db3bdf4a974e31894",
-  "31b8fc62-89fe-3ca6-9858-8a59d845160c": "f8c4e73f419cb80db3bdf4a974e31894",
-  // Crown TV
-  "e3eb6e0656ec3c22aa308aaa3f82c565": "a7634d6defd2c255135095c45bc442fb",
-  "e3eb6e06-56ec-3c22-aa30-8aaa3f82c565": "a7634d6defd2c255135095c45bc442fb",
-  // Wasafi TV
-  "8714fe102679348e9c76cfd315dacaa0": "a8b86ceda831061c13c7c4c67bd77f8e",
-  "8714fe10-2679-348e-9c76-cfd315dacaa0": "a8b86ceda831061c13c7c4c67bd77f8e",
-  // KIX Movies
-  "a7e155b282f33335ae8d553f169f443c": "c3fdcfd5d509f1ed8550d76a525e34e5",
-  "a7e155b2-82f3-3335-ae8d-553f169f443c": "c3fdcfd5d509f1ed8550d76a525e34e5"
-};
+export const ALL_KNOWN_CLEAR_KEYS: ClearKeysMap = {};
 
 export interface Channel {
   id: string;
@@ -77,8 +35,8 @@ export interface Channel {
   isOnline?: boolean;
 }
 
-export let ACTIVE_AZAM_TOKEN = "nelitv-live";
-export let ACTIVE_AZAM_HOST = "https://1445733302.rsc.cdn77.org";
+export let ACTIVE_AZAM_TOKEN = "";
+export let ACTIVE_AZAM_HOST = "";
 
 export function updateGlobalAzamToken(newToken: string, newHost?: string) {
   if (newToken && newToken.trim().length > 0) {
@@ -89,305 +47,285 @@ export function updateGlobalAzamToken(newToken: string, newHost?: string) {
   }
 }
 
-export const makeAzamUrl = (slug: string) => {
-  const host = ACTIVE_AZAM_HOST.replace(/\/+$/, '');
-  if (host.includes('azamtvltd') && ACTIVE_AZAM_TOKEN.includes('.')) {
-    return `${host}/tok_${ACTIVE_AZAM_TOKEN}/live/eds/${slug}/DASH/${slug}.mpd`;
-  }
-  return `${host}/live/eds/${slug}/DASH/${slug}.mpd`;
-};
+export const makeAzamUrl = (_slug: string) => "";
 
 
 export const CHANNELS_DATA: Channel[] = [
-  // 1. AZAM TV CHANNELS (PRIORITIZED AT THE TOP)
+  // 1. AZAM TV CHANNELS (EMBED MODE — CLEAR STREAMS & DRM REMOVED)
   {
     id: "R17JUvbCEzu2eTbjnE74",
     name: "Azam Sports 1 HD",
     description: "NBC Premier League, Mechi za moja kwa moja, uchambuzi na vipindi vya michezo",
-    streamUrl: makeAzamUrl("AzamSport1"),
-    tokenizedUrl: makeAzamUrl("AzamSport1"),
-    streamFormat: "dash",
+    streamUrl: "",
+    tokenizedUrl: "",
+    embedUrl: "",
+    streamFormat: "embed",
     thumbnailUrl: "https://i.ibb.co/B29Xvb5P/azam-sport-1-01.png",
     category: ["sport", "entertainment", "tanzania"],
     language: "sw",
     isActive: true,
+    isOnline: false,
     isMaintenance: false,
     isAdult: false,
     order: 1,
     viewerCount: 1420,
     totalViews: 38200,
     requiredPackages: [],
-    encryptionType: "clearkey",
-    clearKeys: {
-      "c31df1600afc33799ecac543331803f2": "dd2101530e222f545997d4c553787f85"
-    },
+    encryptionType: "none",
     isAzam: true,
     currentProgram: "NBC Premier League Live: Simba SC vs Yanga SC",
     nextProgram: "Kipenga Cha Mwisho & Uchambuzi",
-    bandwidthSaverSupported: true
+    bandwidthSaverSupported: false
   },
   {
     id: "f74ba826-f031-4e64-9ec1-f7ffa4e6ec0f",
     name: "Azam Sports 2 HD",
     description: "Michezo ya ndani na nje, Kombe la Shirikisho, CAF Champions League",
-    streamUrl: makeAzamUrl("AzamSport2"),
-    tokenizedUrl: makeAzamUrl("AzamSport2"),
-    streamFormat: "dash",
+    streamUrl: "",
+    tokenizedUrl: "",
+    embedUrl: "",
+    streamFormat: "embed",
     thumbnailUrl: "https://i.ibb.co/Y7Cj3Wtj/azam-sport-2-01.png",
     category: ["sport", "entertainment", "tanzania"],
     language: "sw",
     isActive: true,
+    isOnline: false,
     isMaintenance: false,
     isAdult: false,
     order: 2,
     viewerCount: 980,
     totalViews: 24500,
     requiredPackages: [],
-    encryptionType: "clearkey",
-    clearKeys: {
-      "739e7499125b31cc9948da8057b84cf9": "1b7d44d798c351acc02f33ddfbb7682a"
-    },
+    encryptionType: "none",
     isAzam: true,
     currentProgram: "Championship Live: Azam FC vs Coastal Union",
     nextProgram: "Sports Highlight International",
-    bandwidthSaverSupported: true
+    bandwidthSaverSupported: false
   },
   {
     id: "1c976127-e8a4-4bd6-8e73-5da0edce369b",
     name: "Azam Sports 3 HD",
     description: "Ngumi, riadha, basketball, na michuano ya kikanda Afrika Mashariki",
-    streamUrl: makeAzamUrl("AzamSport3"),
-    tokenizedUrl: makeAzamUrl("AzamSport3"),
-    streamFormat: "dash",
+    streamUrl: "",
+    tokenizedUrl: "",
+    embedUrl: "",
+    streamFormat: "embed",
     thumbnailUrl: "https://i.ibb.co/2YfLQ545/1000221070.png",
     category: ["sport", "entertainment"],
     language: "sw",
     isActive: true,
+    isOnline: false,
     isMaintenance: false,
     isAdult: false,
     order: 3,
     viewerCount: 450,
     totalViews: 12400,
     requiredPackages: [],
-    encryptionType: "clearkey",
-    clearKeys: {
-      "2f12d7b889de381a9fb5326ca3aa166d": "51c2d733a54306fdf89acd4c9d4f6005"
-    },
+    encryptionType: "none",
     isAzam: true,
     currentProgram: "World Boxing Championship Rewind",
     nextProgram: "Motorsport & Rally Special",
-    bandwidthSaverSupported: true
+    bandwidthSaverSupported: false
   },
   {
     id: "244bcd50-b3bf-4d5e-8419-08cc7bad1a7c",
     name: "Azam Sports 4 HD",
     description: "Michezo ya kimataifa, Ligi za Ulaya, Makala za wachezaji",
-    streamUrl: makeAzamUrl("AzamSport4"),
-    tokenizedUrl: makeAzamUrl("AzamSport4"),
-    streamFormat: "dash",
+    streamUrl: "",
+    tokenizedUrl: "",
+    embedUrl: "",
+    streamFormat: "embed",
     thumbnailUrl: "https://i.ibb.co/SwtFQNsh/1000221063.jpg",
     category: ["sport", "entertainment"],
     language: "en",
     isActive: true,
+    isOnline: false,
     isMaintenance: false,
     isAdult: false,
     order: 4,
     viewerCount: 620,
     totalViews: 18100,
     requiredPackages: [],
-    encryptionType: "clearkey",
-    clearKeys: {
-      "fbcac74e355b3b5d9b6cbc56c7597dbf": "5f980e872b378d88b46f656a806205c3"
-    },
+    encryptionType: "none",
     isAzam: true,
     currentProgram: "European League Matchday Live",
     nextProgram: "Tactical Talk Show",
-    bandwidthSaverSupported: true
+    bandwidthSaverSupported: false
   },
   {
     id: "azam-sports-5-hd",
     name: "Azam Sports 5 HD",
     description: "Mechi za moja kwa moja za kimataifa, riadha, na michezo mchanganyiko",
-    streamUrl: makeAzamUrl("AzamSport5"),
-    tokenizedUrl: makeAzamUrl("AzamSport5"),
-    streamFormat: "dash",
+    streamUrl: "",
+    tokenizedUrl: "",
+    embedUrl: "",
+    streamFormat: "embed",
     thumbnailUrl: "https://i.ibb.co/SwtFQNsh/1000221063.jpg",
     category: ["sport", "entertainment", "tanzania"],
     language: "sw",
     isActive: true,
+    isOnline: false,
     isMaintenance: false,
     isAdult: false,
     order: 4.5,
     viewerCount: 540,
     totalViews: 14200,
     requiredPackages: [],
-    encryptionType: "clearkey",
-    clearKeys: {
-      "fbcac74e355b3b5d9b6cbc56c7597dbf": "5f980e872b378d88b46f656a806205c3"
-    },
+    encryptionType: "none",
     isAzam: true,
     currentProgram: "Live International Sports Arena",
     nextProgram: "Highlights & Match Analysis",
-    bandwidthSaverSupported: true
+    bandwidthSaverSupported: false
   },
   {
     id: "c405ae74-c4c5-4842-9f26-130ce380b307",
     name: "Azam One",
     description: "Tamthilia pendwa za Kitanzania, vipindi vya kijamii, muziki na burudani",
-    streamUrl: makeAzamUrl("AzamOne"),
-    tokenizedUrl: makeAzamUrl("AzamOne"),
-    streamFormat: "dash",
+    streamUrl: "https://baynith-tv.base44.app/embed-live/6b2f1f250e11253066120051",
+    tokenizedUrl: "https://baynith-tv.base44.app/embed-live/6b2f1f250e11253066120051",
+    embedUrl: "https://baynith-tv.base44.app/embed-live/6b2f1f250e11253066120051",
+    streamFormat: "embed",
     thumbnailUrl: "https://i.ibb.co/8gtr1n42/1000221072.jpg",
     category: ["entertainment", "movies", "tanzania"],
     language: "sw",
     isActive: true,
+    isOnline: true,
     isMaintenance: false,
     isAdult: false,
     order: 5,
     viewerCount: 890,
     totalViews: 31200,
     requiredPackages: [],
-    encryptionType: "clearkey",
-    clearKeys: {
-      "b5cbe1bb5acf3c7f9995be428245cfcd": "89f1188a11e5e000d4443eb27ca378e1"
-    },
+    encryptionType: "none",
     isAzam: true,
     currentProgram: "Tamthilia: Huba Sehemu ya 145",
     nextProgram: "Habari za Azam saa Mbili Kamili",
-    bandwidthSaverSupported: true
+    bandwidthSaverSupported: false
   },
   {
     id: "008ffe6e-a30f-4ed1-9ddb-4033dde18576",
     name: "Azam Two",
     description: "Burudani ya familia, tamthilia za kimataifa zilizotafsiriwa Kiswahili",
-    streamUrl: makeAzamUrl("AzamTwo"),
-    tokenizedUrl: makeAzamUrl("AzamTwo"),
-    streamFormat: "dash",
+    streamUrl: "",
+    tokenizedUrl: "",
+    embedUrl: "",
+    streamFormat: "embed",
     thumbnailUrl: "https://i.ibb.co/Z6sdp2tg/1000221074.jpg",
     category: ["entertainment", "movies"],
     language: "sw",
     isActive: true,
+    isOnline: false,
     isMaintenance: false,
     isAdult: false,
     order: 6,
     viewerCount: 540,
     totalViews: 19800,
     requiredPackages: [],
-    encryptionType: "clearkey",
-    clearKeys: {
-      "18f515fd536b3e728e9844e77d9f0fa8": "c96dfd9b65560f87a1a95b8aeda0432d"
-    },
+    encryptionType: "none",
     isAzam: true,
     currentProgram: "Sultan: Mfalme Mkuu (Kiswahili Dub)",
     nextProgram: "Bongo Flava Top 10 Countdown",
-    bandwidthSaverSupported: true
+    bandwidthSaverSupported: false
   },
   {
     id: "f56ca8c1-3d3f-4dd2-8d9d-b0b54b559f6e",
     name: "Sinema Zetu",
     description: "Filamu kali za Kibongo, vichekesho, drama na uzinduzi wa sinema mpya",
-    streamUrl: makeAzamUrl("SinemaZetu"),
-    tokenizedUrl: makeAzamUrl("SinemaZetu"),
-    streamFormat: "dash",
+    streamUrl: "",
+    tokenizedUrl: "",
+    embedUrl: "",
+    streamFormat: "embed",
     thumbnailUrl: "https://i.ibb.co/twBGTs4s/1000221073.jpg",
     category: ["movies", "entertainment", "tanzania"],
     language: "sw",
     isActive: true,
+    isOnline: false,
     isMaintenance: false,
     isAdult: false,
     order: 7,
     viewerCount: 1100,
     totalViews: 45600,
     requiredPackages: [],
-    encryptionType: "clearkey",
-    clearKeys: {
-      "d628ae37a8f0336b970f250d9699461e": "1194c3d60bb494aabe9114ca46c2738e"
-    },
+    encryptionType: "none",
     isAzam: true,
     currentProgram: "Sinema Kubwa: Jua Kali (Season Finale)",
     nextProgram: "Vichekesho vya Mizengwe",
-    bandwidthSaverSupported: true
+    bandwidthSaverSupported: false
   },
   {
     id: "b502217f-a9d0-4aef-99e6-8a784adedc65",
     name: "ZBC 2",
     description: "Vipindi vya kijamii, utamaduni wa Zanzibar, dini na michezo",
-    streamUrl: makeAzamUrl("ZBC2"),
-    tokenizedUrl: makeAzamUrl("ZBC2"),
-    streamFormat: "dash",
+    streamUrl: "",
+    tokenizedUrl: "",
+    embedUrl: "",
+    streamFormat: "embed",
     thumbnailUrl: "https://i.imgur.com/5HqOXH0.jpeg",
     category: ["tanzania", "entertainment"],
     language: "sw",
     isActive: true,
+    isOnline: false,
     isMaintenance: false,
     isAdult: false,
     order: 8,
     viewerCount: 310,
     totalViews: 9800,
     requiredPackages: [],
-    encryptionType: "clearkey",
-    clearKeys: {
-      "f38b03549d023f3a883997328537bf4d": "90f9d2d9cc26009c437905692ad70730"
-    },
+    encryptionType: "none",
     isAzam: true,
     currentProgram: "Zanzibar Yetu: Mandhari na Historia",
     nextProgram: "Taarabu Asilia Live",
-    bandwidthSaverSupported: true
+    bandwidthSaverSupported: false
   },
   {
     id: "101e9c3f-de90-47fb-a69c-342be8a0bb80",
     name: "ZBC",
     description: "Shirika la Utangazaji Zanzibar - Taarifa ya Habari na Matukio ya Visiwani",
-    streamUrl: makeAzamUrl("ZBC"),
-    tokenizedUrl: makeAzamUrl("ZBC"),
-    streamFormat: "dash",
+    streamUrl: "",
+    tokenizedUrl: "",
+    embedUrl: "",
+    streamFormat: "embed",
     thumbnailUrl: "https://i.ibb.co/xtynWQsN/1000221078.png",
     category: ["tanzania", "news"],
     language: "sw",
     isActive: true,
+    isOnline: false,
     isMaintenance: false,
     isAdult: false,
     order: 9,
     viewerCount: 290,
     totalViews: 8600,
     requiredPackages: [],
-    encryptionType: "clearkey",
-    clearKeys: {
-      "902151820a5d3092900813d64b469805": "79884fad0dbfcdc43d3e33c82a1f1cfa",
-      "90215182-0a5d-3092-9008-13d64b469805": "79884fad0dbfcdc43d3e33c82a1f1cfa",
-      "e91fec140bc5316f919b4dc9c16287d7": "79884fad0dbfcdc43d3e33c82a1f1cfa",
-      "e91fec14-0bc5-316f-919b-4dc9c16287d7": "79884fad0dbfcdc43d3e33c82a1f1cfa"
-    },
+    encryptionType: "none",
     isAzam: true,
     currentProgram: "ZBC Habari za Saa",
     nextProgram: "Bunge la Wawakilishi Live",
-    bandwidthSaverSupported: true
+    bandwidthSaverSupported: false
   },
   {
     id: "d7b415f7-d024-4c7f-a570-653367e8dc5c",
     name: "UTV",
     description: "Habari moto moto, mijadala ya kisiasa na kiuchumi nchini Tanzania",
-    streamUrl: makeAzamUrl("UTV"),
-    tokenizedUrl: makeAzamUrl("UTV"),
-    streamFormat: "dash",
+    streamUrl: "",
+    tokenizedUrl: "",
+    embedUrl: "",
+    streamFormat: "embed",
     thumbnailUrl: "https://i.ibb.co/N2nCDLwD/1000221071.png",
     category: ["entertainment", "news", "tanzania"],
     language: "sw",
     isActive: true,
+    isOnline: false,
     isMaintenance: false,
     isAdult: false,
     order: 10,
     viewerCount: 420,
     totalViews: 14300,
     requiredPackages: [],
-    encryptionType: "clearkey",
-    clearKeys: {
-      "31b8fc6289fe3ca698588a59d845160c": "f8c4e73f419cb80db3bdf4a974e31894"
-    },
+    encryptionType: "none",
     isAzam: true,
     currentProgram: "Meza ya Duara: Uchumi wa Kidijitali",
     nextProgram: "UTV Habari Leo",
-    bandwidthSaverSupported: true
+    bandwidthSaverSupported: false
   },
   {
     id: "tbc-1-live",
@@ -462,79 +400,76 @@ export const CHANNELS_DATA: Channel[] = [
     id: "bba104f4-f5ac-41c9-aa36-7af71aaa1993",
     name: "Crown TV",
     description: "Muziki wa Bongo Flava, mahojiano na wasanii, burudani na mtindo wa maisha",
-    streamUrl: makeAzamUrl("CrownTv"),
-    tokenizedUrl: makeAzamUrl("CrownTv"),
-    streamFormat: "dash",
+    streamUrl: "",
+    tokenizedUrl: "",
+    embedUrl: "",
+    streamFormat: "embed",
     thumbnailUrl: "https://i.ibb.co/GfWDtdQT/1000221075.png",
     category: ["music", "entertainment", "tanzania"],
     language: "sw",
     isActive: true,
+    isOnline: false,
     isMaintenance: false,
     isAdult: false,
     order: 11,
     viewerCount: 380,
     totalViews: 11200,
     requiredPackages: [],
-    encryptionType: "clearkey",
-    clearKeys: {
-      "e3eb6e0656ec3c22aa308aaa3f82c565": "a7634d6defd2c255135095c45bc442fb"
-    },
+    encryptionType: "none",
     isAzam: true,
     currentProgram: "The Crown Show: Bongo Hits Nonstop",
     nextProgram: "Celeb Scoop Live",
-    bandwidthSaverSupported: true
+    bandwidthSaverSupported: false
   },
   {
     id: "80e54146-1d9b-4c91-8f71-de0ea4866833",
     name: "Wasafi TV",
     description: "The Hottest Hits, Bongo Fleva, The Switch, na Tamthilia moto",
-    streamUrl: makeAzamUrl("WasafiTV"),
-    tokenizedUrl: makeAzamUrl("WasafiTV"),
-    streamFormat: "dash",
+    streamUrl: "",
+    tokenizedUrl: "",
+    embedUrl: "",
+    streamFormat: "embed",
     thumbnailUrl: "https://i.ibb.co/W4PYYhRV/157731247083407-Y3-Jvc-Cwx-MTQ0-LDg5-NCww-LDU4-OA.png",
     category: ["music", "entertainment", "tanzania"],
     language: "sw",
     isActive: true,
+    isOnline: false,
     isMaintenance: false,
     isAdult: false,
     order: 12,
     viewerCount: 790,
     totalViews: 32000,
     requiredPackages: [],
-    encryptionType: "clearkey",
-    clearKeys: {
-      "8714fe102679348e9c76cfd315dacaa0": "a8b86ceda831061c13c7c4c67bd77f8e"
-    },
+    encryptionType: "none",
     isAzam: true,
     currentProgram: "The Switch: Live Studio Session",
     nextProgram: "Wasafi Night Beats",
-    bandwidthSaverSupported: true
+    bandwidthSaverSupported: false
   },
   {
     id: "4f36f2d1-ff7f-467b-b4f2-6f303263f28b",
     name: "KIX Movies",
     description: "Action movies, martial arts, blockbuster cinema 24/7",
-    streamUrl: makeAzamUrl("KIXMovies"),
-    tokenizedUrl: makeAzamUrl("KIXMovies"),
-    streamFormat: "dash",
+    streamUrl: "",
+    tokenizedUrl: "",
+    embedUrl: "",
+    streamFormat: "embed",
     thumbnailUrl: "https://i.ibb.co/ch6qGQT3/KIX-logo-svg.png",
     category: ["movies", "entertainment"],
     language: "en",
     isActive: true,
+    isOnline: false,
     isMaintenance: false,
     isAdult: false,
     order: 13,
     viewerCount: 510,
     totalViews: 15400,
     requiredPackages: [],
-    encryptionType: "clearkey",
-    clearKeys: {
-      "a7e155b282f33335ae8d553f169f443c": "c3fdcfd5d509f1ed8550d76a525e34e5"
-    },
+    encryptionType: "none",
     isAzam: true,
     currentProgram: "Ultimate Action: Police Story Special",
     nextProgram: "Night Fighter Double Feature",
-    bandwidthSaverSupported: true
+    bandwidthSaverSupported: false
   },
   {
     id: "baynith-sports-1",

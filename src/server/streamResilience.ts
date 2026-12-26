@@ -292,12 +292,13 @@ export class ChannelHealthGuardian {
 
     const nowIso = new Date().toISOString();
     if (ch.streamFormat === 'embed' || ch.embedUrl) {
-      existing.online = ch.isActive !== false;
-      existing.statusCode = 200;
-      existing.latencyMs = 1;
-      existing.consecutiveFailures = 0;
+      const hasEmbedTarget = Boolean((ch.embedUrl || ch.streamUrl || '').trim());
+      existing.online = ch.isActive !== false && hasEmbedTarget;
+      existing.statusCode = hasEmbedTarget ? 200 : null;
+      existing.latencyMs = hasEmbedTarget ? 1 : null;
+      existing.consecutiveFailures = hasEmbedTarget ? 0 : 1;
       existing.lastCheckedAt = nowIso;
-      existing.lastHealthyAt = nowIso;
+      if (hasEmbedTarget) existing.lastHealthyAt = nowIso;
       return;
     }
 
