@@ -138,6 +138,7 @@ function MainApp() {
 
   const [offlineIds, setOfflineIds] = useState<Set<string>>(() => new Set());
   const [proxyPreferredIds, setProxyPreferredIds] = useState<Set<string>>(() => new Set());
+  const [syncedEmbeds, setSyncedEmbeds] = useState<Record<string, string>>({});
 
   useEffect(() => {
     warmLiveCdnToken();
@@ -161,32 +162,60 @@ function MainApp() {
         }
       } catch {}
     };
+    const syncEmbeds = async () => {
+      if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      try {
+        const resp = await fetch('/api/channels/embeds');
+        if (!resp.ok) return;
+        const data = await resp.json();
+        if (!active || !data?.success || !data.embeds || typeof data.embeds !== 'object') return;
+        setSyncedEmbeds(data.embeds as Record<string, string>);
+      } catch {}
+    };
     void syncHealth();
-    const timer = setInterval(syncHealth, 600_000);
+    void syncEmbeds();
+    const timer = setInterval(() => {
+      void syncHealth();
+      void syncEmbeds();
+    }, 300_000);
     return () => {
       active = false;
       clearInterval(timer);
     };
   }, []);
 
+  const applyChannelRuntimeState = useCallback(
+    (ch: Channel): Channel => {
+      const liveEmbed = syncedEmbeds[ch.id];
+      if (liveEmbed && ch.streamFormat === 'embed') {
+        return {
+          ...ch,
+          embedUrl: liveEmbed,
+          streamUrl: liveEmbed,
+          tokenizedUrl: liveEmbed,
+          isOnline: ch.isActive !== false
+        };
+      }
+      return {
+        ...ch,
+        preferProxy: proxyPreferredIds.has(ch.id) || ch.preferProxy,
+        isOnline: !offlineIds.has(ch.id)
+      };
+    },
+    [offlineIds, proxyPreferredIds, syncedEmbeds]
+  );
+
   const healthyChannels = useMemo<Channel[]>(() => {
-    const annotated = CHANNELS_DATA.map((ch) => ({
-      ...ch,
-      preferProxy: proxyPreferredIds.has(ch.id) || ch.preferProxy,
-      isOnline: !offlineIds.has(ch.id)
-    }));
-    const filtered = annotated.filter((ch) => !offlineIds.has(ch.id));
+    const annotated = CHANNELS_DATA.map(applyChannelRuntimeState);
+    const filtered = annotated.filter((ch) => ch.isOnline !== false);
     return filtered.length > 0 ? filtered : annotated;
-  }, [offlineIds, proxyPreferredIds]);
+  }, [applyChannelRuntimeState]);
 
   const resolvedSelectedChannel = useMemo<Channel>(() => {
     const base = selectedChannel || healthyChannels[0] || CHANNELS_DATA[0];
-    return {
-      ...base,
-      preferProxy: proxyPreferredIds.has(base.id) || base.preferProxy,
-      isOnline: !offlineIds.has(base.id)
-    };
-  }, [selectedChannel, healthyChannels, offlineIds, proxyPreferredIds]);
+    return applyChannelRuntimeState(base);
+  }, [selectedChannel, healthyChannels, applyChannelRuntimeState]);
 
   const handleSplashComplete = useCallback(() => {
     setShowSplash(false);

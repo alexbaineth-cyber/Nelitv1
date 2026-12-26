@@ -433,7 +433,7 @@ export function getChannelMatchAliases(ch: Channel): string[] {
       'afrozstream:21167c12_VVRW', '21167c12_VVRW'
     ],
     '4f36f2d1-ff7f-467b-b4f2-6f303263f28b': [
-      'kix', 'kix movies', 'kixmovies', 'kix hd',
+      'kix', 'kix movie', 'kixmovie', 'kix movies', 'kixmovies', 'kix hd',
       'S0lYTW92aWVz',
       'afrozstream:4f71a650_S0lYTW92aWVz', '4f71a650_S0lYTW92aWVz',
       'afrozstream:25c538c4_S0lYTW92aWVz', '25c538c4_S0lYTW92aWVz'

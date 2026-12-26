@@ -18,6 +18,11 @@ import {
   segmentEdgeCache
 } from './src/server/streamResilience.ts';
 import {
+  getBaynithEmbedSnapshot,
+  getSyncedBaynithEmbedUrl,
+  syncBaynithEmbedCatalog
+} from './src/server/baynithEmbedSync.ts';
+import {
   neliAiKnowledge,
   processNeliVoiceCommand
 } from './src/server/neliAiBrain.ts';
@@ -1211,7 +1216,7 @@ app.all([
   '/api/cdn-token', '/api/cdn-token/*',
   '/cdn-token', '/channels'
 ], (req: Request, res: Response, next: NextFunction) => {
-  if (req.path === '/api/channels/health') {
+  if (req.path === '/api/channels/health' || req.path === '/api/channels/embeds') {
     return next();
   }
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0');
@@ -1338,7 +1343,8 @@ function buildLiveAzamChannelForApp(
 
   // Embed-mode Azam channels (no DRM, no CDN tokens, no ClearKeys)
   if ((ch.streamFormat === 'embed' || ch.embedUrl) && !hasServerOverride) {
-    const embedTarget = (ch.embedUrl || ch.streamUrl || '').trim();
+    const syncedEmbed = getSyncedBaynithEmbedUrl(ch.id);
+    const embedTarget = (syncedEmbed || ch.embedUrl || ch.streamUrl || '').trim();
     const isEmbedOnline = Boolean(embedTarget) && ch.isActive !== false;
     return {
       ...ch,
@@ -1581,6 +1587,16 @@ app.get('/api/channels/health', (_req: Request, res: Response) => {
     onlineIds: snap.onlineIds,
     offlineIds: snap.offlineIds,
     proxyPreferredIds: snap.proxyPreferredIds
+  });
+});
+
+app.get('/api/channels/embeds', async (req: Request, res: Response) => {
+  const force = req.query.refresh === 'true' || req.query.fresh === '1';
+  await syncBaynithEmbedCatalog(force);
+  res.setHeader('Cache-Control', force ? 'no-store, max-age=0' : 'public, max-age=60, s-maxage=300, stale-while-revalidate=600');
+  res.json({
+    success: true,
+    ...getBaynithEmbedSnapshot()
   });
 });
 
@@ -1972,6 +1988,13 @@ app.get(['/baynithalex/api/azam-resolver', '/api/v1/apps/nelitv/azam-resolver'],
   if (failedUrlParam) {
     recordStreamCandidateFailure(failedUrlParam, 'app-reported-failure');
     cachedLiveChannelsMemo = null;
+  }
+
+  if (force) {
+    await syncBaynithEmbedCatalog(true);
+    cachedLiveChannelsMemo = null;
+  } else {
+    void syncBaynithEmbedCatalog(false);
   }
 
   if (getManagedOverridesState().m3uSyncSources.length > 0) {
