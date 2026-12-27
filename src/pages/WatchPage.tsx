@@ -10,7 +10,7 @@ import { getChannelRouteSlug, getChannelShareUrl } from '../utils/channelRoute.t
 import { isChannelLocked, getFreeFallbackChannels } from '../utils/channelAccess.ts';
 import { AdBanner } from '../components/AdBanner';
 import { AdsterraBanner, ADSTERRA_SMART_LINK } from '../components/AdsterraAds.tsx';
-import { extractBaynithChannelId, fetchBaynithChannels } from '../utils/baynithLiveApi.ts';
+import { extractBaynithChannelId, fetchBaynithChannels, warmBaynithConnection } from '../utils/baynithLiveApi.ts';
 
 interface WatchPageProps {
   currentChannel: Channel;
@@ -402,6 +402,9 @@ export const WatchPage: React.FC<WatchPageProps> = ({
                   {sideChannels.map((ch) => (
                     <button
                       key={ch.id}
+                      onMouseEnter={() => {
+                        if (extractBaynithChannelId(ch)) warmBaynithConnection();
+                      }}
                       onClick={() => {
                         onSelectChannel(ch);
                         window.scrollTo({ top: 0, behavior: 'smooth' });

@@ -879,8 +879,34 @@ async function loadWorkerShardsInBackground(): Promise<void> {
   if (catalogState.shardsLoading) return;
   catalogState.shardsLoading = true;
   try {
-    const idxResp = await fetchWithTimeout(WORKER_SHARDS_INDEX_URL, 10_000);
-    if (!idxResp.ok) return;
+    let idxResp: Response | null = null;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const resp = await fetchWithTimeout(WORKER_SHARDS_INDEX_URL, 18_000);
+        if (resp.ok) {
+          idxResp = resp;
+          break;
+        }
+      } catch (err: any) {
+        if (attempt === 0) {
+          await new Promise((r) => setTimeout(r, 1500));
+        } else {
+          const isAbort = err?.name === 'AbortError' || /abort/i.test(String(err?.message || ''));
+          if (isAbort) {
+            console.log('[NeliTv VOD] Shard index request timed out; continuing with cached catalog.');
+          } else {
+            console.warn('[NeliTv VOD] Shard index unavailable; continuing with cached catalog.');
+          }
+          void startBackgroundEnrichment();
+          return;
+        }
+      }
+    }
+    if (!idxResp) {
+      void startBackgroundEnrichment();
+      return;
+    }
+
     const idxJson = await idxResp.json();
     const shards: Array<{ shard: number; file: string; count: number }> = Array.isArray(idxJson?.shards)
       ? idxJson.shards
@@ -897,7 +923,7 @@ async function loadWorkerShardsInBackground(): Promise<void> {
       await Promise.all(
         batch.map(async (sh) => {
           try {
-            const resp = await fetchWithTimeout(`${WORKER_CDN_BASE}/shards/${sh.file}`, 15_000);
+            const resp = await fetchWithTimeout(`${WORKER_CDN_BASE}/shards/${sh.file}`, 20_000);
             if (!resp.ok) return;
             const json = await resp.json();
             const list = extractArrayFromJson(json);
@@ -925,7 +951,13 @@ async function loadWorkerShardsInBackground(): Promise<void> {
     // Automatically start translating Chinese titles & matching real TMDB posters for popular items
     void startBackgroundEnrichment();
   } catch (err: any) {
-    console.error('[NeliTv VOD] Shard loader error:', err?.message || err);
+    const isAbort = err?.name === 'AbortError' || /abort/i.test(String(err?.message || ''));
+    if (isAbort) {
+      console.log('[NeliTv VOD] Shard loader timed out; continuing with cached catalog.');
+    } else {
+      console.warn('[NeliTv VOD] Shard loader skipped:', err?.message || err);
+    }
+    void startBackgroundEnrichment();
   } finally {
     catalogState.shardsLoading = false;
   }

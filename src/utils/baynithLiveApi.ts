@@ -50,6 +50,38 @@ export class BaynithApiError extends Error {
 // Session-only in-memory cache for /123/channels (never persisted to localStorage)
 let sessionChannelsCache: BaynithChannelEntry[] | null = null;
 let sessionChannelsPromise: Promise<BaynithChannelEntry[]> | null = null;
+const preconnectedOrigins = new Set<string>();
+
+/**
+ * Injects a lightweight <link rel="preconnect"> for the given origin once per session
+ * to shave DNS/TLS latency on first frame.
+ */
+export function preconnectOrigin(rawUrl: string): void {
+  if (typeof document === 'undefined' || !rawUrl) return;
+  try {
+    const origin = new URL(rawUrl).origin;
+    if (!origin.startsWith('http') || preconnectedOrigins.has(origin)) return;
+    preconnectedOrigins.add(origin);
+
+    const pre = document.createElement('link');
+    pre.rel = 'preconnect';
+    pre.href = origin;
+    pre.crossOrigin = 'anonymous';
+    document.head.appendChild(pre);
+
+    const dns = document.createElement('link');
+    dns.rel = 'dns-prefetch';
+    dns.href = origin;
+    document.head.appendChild(dns);
+  } catch {}
+}
+
+/**
+ * Warms connection to the Baynith TV server origin on hover/interaction.
+ */
+export function warmBaynithConnection(): void {
+  preconnectOrigin(BAYNITH_ORIGIN);
+}
 
 /**
  * Extracts a Baynith TV server channel ID from a Channel object without using embeds or hardcoded stream URLs.
@@ -84,6 +116,7 @@ export function extractBaynithChannelId(channel?: Partial<Channel> | null): stri
  * Cached in memory for the current session only.
  */
 export async function fetchBaynithChannels(force = false): Promise<BaynithChannelEntry[]> {
+  preconnectOrigin(BAYNITH_ORIGIN);
   if (!force && sessionChannelsCache) {
     return sessionChannelsCache;
   }
@@ -129,6 +162,7 @@ export async function resolveBaynithPlayback(
   channelId: string,
   options?: { fresh?: boolean; signal?: AbortSignal }
 ): Promise<BaynithPlaybackTicket> {
+  preconnectOrigin(BAYNITH_ORIGIN);
   const cleanId = channelId.trim();
   const params = new URLSearchParams({
     path: '/api/v1/live/play',
@@ -164,6 +198,9 @@ export async function resolveBaynithPlayback(
   const clearKey = typeof data?.clear_key === 'string' ? data.clear_key.trim() : '';
   const expiresIn = Number(data?.expires_in) > 0 ? Number(data.expires_in) : 3600;
   const renewAfter = Number(data?.renew_after) > 0 ? Number(data.renew_after) : Math.max(60, Math.floor(expiresIn * 0.9));
+
+  // Preconnect to resolved CDN host right away so segments start downloading immediately
+  if (streamUrl) preconnectOrigin(streamUrl);
 
   return {
     stream_url: streamUrl,
