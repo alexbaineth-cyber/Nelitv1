@@ -16,6 +16,7 @@ import { VodPlayer } from '../components/VodPlayer.tsx';
 interface VodWatchPageProps {
   itemId: string;
   initialItem?: VodItem | null;
+  initialEpisode?: VodEpisode | null;
   onBack: () => void;
   onSelectRelated: (item: VodItem) => void;
 }
@@ -23,6 +24,7 @@ interface VodWatchPageProps {
 export const VodWatchPage: React.FC<VodWatchPageProps> = ({
   itemId,
   initialItem,
+  initialEpisode,
   onBack,
   onSelectRelated,
 }) => {
@@ -30,7 +32,7 @@ export const VodWatchPage: React.FC<VodWatchPageProps> = ({
   const [related, setRelated] = useState<VodItem[]>([]);
   const [loading, setLoading] = useState(!initialItem);
   const [activeEpisode, setActiveEpisode] = useState<VodEpisode | null>(
-    initialItem?.episodes?.[0] || null
+    initialEpisode || initialItem?.episodes?.[0] || null
   );
   const [selectedSeason, setSelectedSeason] = useState<number>(1);
   const [autoplayNext, setAutoplayNext] = useState<boolean>(true);
@@ -42,8 +44,8 @@ export const VodWatchPage: React.FC<VodWatchPageProps> = ({
     setLoading(!initialItem || initialItem.id !== itemId);
     if (initialItem && initialItem.id === itemId) {
       setItem(initialItem);
-      setActiveEpisode(initialItem.episodes?.[0] || null);
-      setSelectedSeason(initialItem.seasons?.[0]?.seasonNumber || 1);
+      setActiveEpisode(initialEpisode || initialItem.episodes?.[0] || null);
+      setSelectedSeason(initialEpisode?.seasonNumber || initialItem.seasons?.[0]?.seasonNumber || 1);
     }
 
     fetchVodItemDetail(itemId, controller.signal)
@@ -52,10 +54,15 @@ export const VodWatchPage: React.FC<VodWatchPageProps> = ({
         setItem(res.item);
         setRelated(res.related || []);
         setActiveEpisode((prev) => {
+          if (initialEpisode && res.item.episodes.some((ep) => ep.id === initialEpisode.id)) {
+            return initialEpisode;
+          }
           if (prev && res.item.episodes.some((ep) => ep.id === prev.id)) return prev;
           return res.item.episodes?.[0] || null;
         });
-        setSelectedSeason(res.item.seasons?.[0]?.seasonNumber || 1);
+        setSelectedSeason(
+          initialEpisode?.seasonNumber || res.item.seasons?.[0]?.seasonNumber || 1
+        );
       })
       .catch((err) => {
         if (err?.name !== 'AbortError') {
@@ -68,7 +75,7 @@ export const VodWatchPage: React.FC<VodWatchPageProps> = ({
 
     window.scrollTo({ top: 0, behavior: 'auto' });
     return () => controller.abort();
-  }, [itemId, initialItem]);
+  }, [itemId, initialItem, initialEpisode]);
 
   const seasons = useMemo(() => {
     if (!item) return [];
@@ -169,7 +176,7 @@ export const VodWatchPage: React.FC<VodWatchPageProps> = ({
               itemId={item.id}
               title={
                 activeEpisode && hasMultipleEpisodes
-                  ? `${displayTitle} · ${activeEpisode.title}`
+                  ? `${displayTitle} · S${activeEpisode.seasonNumber}·E${activeEpisode.episodeNumber}: ${activeEpisode.title}`
                   : displayTitle
               }
               streamUrl={activeStreamUrl}
@@ -178,6 +185,25 @@ export const VodWatchPage: React.FC<VodWatchPageProps> = ({
               theaterMode={theaterMode}
               onToggleTheater={() => setTheaterMode((v) => !v)}
               onEnded={handleEpisodeEnded}
+              episodes={item.episodes}
+              activeEpisodeId={activeEpisode?.id}
+              onSelectEpisode={(ep) => {
+                setActiveEpisode(ep);
+                setSelectedSeason(ep.seasonNumber || 1);
+              }}
+              hasNextEpisode={
+                Boolean(activeEpisode) &&
+                item.episodes.findIndex((ep) => ep.id === activeEpisode?.id) + 1 < item.episodes.length
+              }
+              onNextEpisode={() => {
+                if (!activeEpisode) return;
+                const idx = item.episodes.findIndex((ep) => ep.id === activeEpisode.id);
+                if (idx !== -1 && idx + 1 < item.episodes.length) {
+                  const nextEp = item.episodes[idx + 1];
+                  setActiveEpisode(nextEp);
+                  setSelectedSeason(nextEp.seasonNumber || 1);
+                }
+              }}
             />
 
             {/* Title & Metadata Details Card */}

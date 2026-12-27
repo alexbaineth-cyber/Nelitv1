@@ -1,8 +1,19 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { VodContentType, VodEpisode, VodItem, VodSeason } from '../types/vod.ts';
-import { applyCachedTranslation, enqueueBackgroundTranslation } from './vodTranslation.ts';
-import { applyCachedTmdb } from './vodTmdb.ts';
+import {
+  applyCachedTranslation,
+  containsChinese,
+  enqueueBackgroundTranslation,
+  isGeminiConfigured,
+  translateItemsBounded,
+} from './vodTranslation.ts';
+import {
+  applyCachedTmdb,
+  enrichItemsWithTmdbBatch,
+  isTmdbConfigured,
+  isTmdbPoster,
+} from './vodTmdb.ts';
 
 const DATA_DIR = path.resolve(process.cwd(), '.data');
 const CATALOG_CACHE_PATH = path.join(DATA_DIR, 'vod-catalog-cache.json');
@@ -90,6 +101,8 @@ interface CatalogState {
   shardsLoading: boolean;
   lastRefreshMs: number;
   refreshing: boolean;
+  enrichRunning: boolean;
+  enrichAttemptedIds: Set<string>;
 }
 
 const catalogState: CatalogState = {
@@ -104,6 +117,8 @@ const catalogState: CatalogState = {
   shardsLoading: false,
   lastRefreshMs: 0,
   refreshing: false,
+  enrichRunning: false,
+  enrichAttemptedIds: new Set(),
 };
 
 let warmCacheLoaded = false;
@@ -907,6 +922,8 @@ async function loadWorkerShardsInBackground(): Promise<void> {
     console.log(
       `[NeliTv VOD] Loaded ${loadedCount}/${shards.length} Worker archive shards (${catalogState.items.length} total unique titles in memory)`
     );
+    // Automatically start translating Chinese titles & matching real TMDB posters for popular items
+    void startBackgroundEnrichment();
   } catch (err: any) {
     console.error('[NeliTv VOD] Shard loader error:', err?.message || err);
   } finally {
@@ -1163,6 +1180,119 @@ export function upsertDynamicItems(items: VodItem[]): void {
       const updated = { ...existing, episodes: item.episodes, seasons: item.seasons };
       catalogState.byId.set(item.id, updated);
     }
+  }
+}
+
+/**
+ * Updates existing catalog items in place after Gemini translation / TMDB enrichment
+ * so every subsequent request serves English titles and real TMDB posters from memory.
+ */
+export function updateCatalogItemsInPlace(updated: VodItem[]): void {
+  if (!updated.length) return;
+  const byIdUpdate = new Map<string, VodItem>();
+  for (const it of updated) {
+    if (!it?.id) continue;
+    catalogState.byId.set(it.id, it);
+    byIdUpdate.set(it.id, it);
+  }
+  for (let i = 0; i < catalogState.items.length; i++) {
+    const id = catalogState.items[i].id;
+    const next = byIdUpdate.get(id);
+    if (next) catalogState.items[i] = next;
+  }
+}
+
+/**
+ * Runs fast batch Chinese->English translation + parallel TMDB poster matching on a list
+ * of VOD items, then stores enriched results back into the in-memory catalog.
+ */
+export async function autoTranslateAndEnrichItems(
+  items: VodItem[],
+  opts: { translateBudgetMs?: number; tmdbBudgetMs?: number; maxItems?: number; concurrency?: number } = {}
+): Promise<VodItem[]> {
+  if (items.length === 0) return items;
+
+  const translateBudgetMs = opts.translateBudgetMs ?? 3200;
+  const tmdbBudgetMs = opts.tmdbBudgetMs ?? 3500;
+  const maxItems = opts.maxItems ?? 28;
+  const concurrency = opts.concurrency ?? 6;
+
+  // Step 1: Translate Chinese titles in a single fast Gemini batch call
+  const translated = await translateItemsBounded(items, translateBudgetMs, maxItems);
+
+  // Step 2: Match real TMDB posters + English metadata using translated title (with raw Chinese fallback)
+  const enriched = await enrichItemsWithTmdbBatch(translated, {
+    budgetMs: tmdbBudgetMs,
+    concurrency,
+    maxItems,
+  });
+
+  // Step 3: Persist improvements in-memory for instant future hits
+  const changed = enriched.filter((it, idx) => {
+    const orig = items[idx];
+    return (
+      it.title !== orig.title ||
+      it.posterUrl !== orig.posterUrl ||
+      it.backdropUrl !== orig.backdropUrl ||
+      it.tmdbId !== orig.tmdbId
+    );
+  });
+  if (changed.length > 0) {
+    updateCatalogItemsInPlace(changed);
+  }
+
+  return enriched;
+}
+
+export function isBackgroundEnrichRunning(): boolean {
+  return catalogState.enrichRunning;
+}
+
+/**
+ * Background worker that sweeps Chinese-titled / non-TMDB items in gentle batches
+ * (prioritizing newest Movies, Series, Anime, and Short Dramas) so the catalog
+ * progressively turns 100% English with real TMDB posters automatically.
+ */
+export async function startBackgroundEnrichment(maxBatches = 18): Promise<void> {
+  if (catalogState.enrichRunning) return;
+  if (!isGeminiConfigured() && !isTmdbConfigured()) return;
+
+  catalogState.enrichRunning = true;
+  try {
+    for (let b = 0; b < maxBatches; b++) {
+      // Pick up to 20 high-priority items that still have a Chinese title or non-TMDB poster
+      const candidates = catalogState.items
+        .filter(
+          (it) =>
+            !catalogState.enrichAttemptedIds.has(it.id) &&
+            (containsChinese(it.title) ||
+              (!it.isAdult && it.ageRating !== '18+' && !isTmdbPoster(it.posterUrl)))
+        )
+        .sort((a, bItem) => {
+          const aPri = (a.isAdult ? -10 : 0) + (a.year ? parseInt(a.year, 10) || 0 : 0) * 0.01;
+          const bPri = (bItem.isAdult ? -10 : 0) + (bItem.year ? parseInt(bItem.year, 10) || 0 : 0) * 0.01;
+          return bPri - aPri;
+        })
+        .slice(0, 20);
+
+      if (candidates.length === 0) break;
+      for (const c of candidates) catalogState.enrichAttemptedIds.add(c.id);
+
+      await autoTranslateAndEnrichItems(candidates, {
+        translateBudgetMs: 6000,
+        tmdbBudgetMs: 6000,
+        maxItems: 20,
+        concurrency: 4,
+      });
+
+      // Gentle pause to respect upstream API rate limits
+      await new Promise((r) => setTimeout(r, 400));
+    }
+    persistCatalogCache();
+  } catch {
+    // non-fatal
+  } finally {
+    catalogState.enrichRunning = false;
   }
 }
 

@@ -1,12 +1,14 @@
 import type {
   VodCatalogResponse,
   VodItem,
+  VodRailsResponse,
   VodSearchResponse,
   VodTabFilter,
 } from '../types/vod.ts';
 
 const FETCH_TIMEOUT_MS = 12_000;
 const AGE_VERIFIED_STORAGE_KEY = 'nelitv_midnight_18_verified';
+const MY_LIST_STORAGE_KEY = 'nelitv_vod_my_list';
 
 // Scroll-position restoration map keyed by route/tab
 const scrollPositions = new Map<string, number>();
@@ -39,10 +41,37 @@ export function setMidnightAgeVerified(verified: boolean): void {
   } catch {}
 }
 
-/**
- * Fetch JSON with an AbortController covering both network fetch and body parsing
- * within the strict 12s timeout budget.
- */
+// Local "My List" bookmarks (no login required)
+export function getMyList(): VodItem[] {
+  try {
+    const raw = localStorage.getItem(MY_LIST_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as VodItem[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function isInMyList(id: string): boolean {
+  return getMyList().some((it) => it.id === id);
+}
+
+export function toggleMyList(item: VodItem): boolean {
+  const current = getMyList();
+  const exists = current.some((it) => it.id === item.id);
+  let next: VodItem[];
+  if (exists) {
+    next = current.filter((it) => it.id !== item.id);
+  } else {
+    next = [item, ...current].slice(0, 120);
+  }
+  try {
+    localStorage.setItem(MY_LIST_STORAGE_KEY, JSON.stringify(next));
+  } catch {}
+  return !exists;
+}
+
 async function fetchJsonWithAbort<T>(
   url: string,
   externalSignal?: AbortSignal,
@@ -66,8 +95,7 @@ async function fetchJsonWithAbort<T>(
     if (!resp.ok) {
       throw new Error(`Request failed (${resp.status})`);
     }
-    const data = (await resp.json()) as T;
-    return data;
+    return (await resp.json()) as T;
   } finally {
     clearTimeout(timer);
     if (externalSignal) {
@@ -76,9 +104,24 @@ async function fetchJsonWithAbort<T>(
   }
 }
 
+export async function fetchVodRails(
+  contentType: VodTabFilter,
+  signal?: AbortSignal
+): Promise<VodRailsResponse> {
+  return fetchJsonWithAbort<VodRailsResponse>(
+    `/api/vod/rails?contentType=${encodeURIComponent(contentType)}`,
+    signal,
+    FETCH_TIMEOUT_MS
+  );
+}
+
 export async function fetchVodCatalog(params: {
   contentType: VodTabFilter;
   genre?: string;
+  country?: string;
+  language?: string;
+  year?: string;
+  q?: string;
   page?: number;
   limit?: number;
   signal?: AbortSignal;
@@ -86,6 +129,10 @@ export async function fetchVodCatalog(params: {
   const qs = new URLSearchParams();
   qs.set('contentType', params.contentType);
   if (params.genre && params.genre !== 'All') qs.set('genre', params.genre);
+  if (params.country && params.country !== 'All') qs.set('country', params.country);
+  if (params.language && params.language !== 'All') qs.set('language', params.language);
+  if (params.year && params.year !== 'All') qs.set('year', params.year);
+  if (params.q && params.q.trim()) qs.set('q', params.q.trim());
   qs.set('page', String(params.page || 1));
   qs.set('limit', String(params.limit || 24));
   if (params.contentType === 'midnight') qs.set('includeAdult', '1');

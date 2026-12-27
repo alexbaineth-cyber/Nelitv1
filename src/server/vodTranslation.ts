@@ -40,6 +40,31 @@ let cacheLoaded = false;
 
 let geminiClient: GoogleGenAI | null = null;
 let geminiCircuitUntil = 0;
+let lastTranslateDiag = 'idle';
+
+export function getLastTranslateDiag(): string {
+  return lastTranslateDiag;
+}
+
+function parseJsonSafe<T>(raw: string): T | null {
+  if (!raw) return null;
+  const cleaned = raw
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+  try {
+    return JSON.parse(cleaned) as T;
+  } catch {
+    const start = cleaned.indexOf('{');
+    const end = cleaned.lastIndexOf('}');
+    if (start !== -1 && end > start) {
+      try {
+        return JSON.parse(cleaned.slice(start, end + 1)) as T;
+      } catch {}
+    }
+    return null;
+  }
+}
 
 const inflightTranslations = new Map<string, Promise<CachedTranslation | null>>();
 const backgroundQueue: Array<{ key: string; title: string; synopsis: string }> = [];
@@ -88,16 +113,15 @@ function scheduleTranslationFlush(): void {
   translationFlushTimer = setTimeout(() => {
     translationDirty = false;
     ensureDataDir();
-    // Bound cache size to avoid unbounded growth
     const entries = Object.entries(translationCache);
-    if (entries.length > 5000) {
+    if (entries.length > 25000) {
       entries.sort((a, b) => (b[1]?.updatedAt || 0) - (a[1]?.updatedAt || 0));
-      translationCache = Object.fromEntries(entries.slice(0, 4000));
+      translationCache = Object.fromEntries(entries.slice(0, 22000));
     }
     fs.promises
       .writeFile(TRANSLATION_CACHE_PATH, JSON.stringify(translationCache), 'utf-8')
       .catch(() => {});
-  }, 1500);
+  }, 1200);
 }
 
 function scheduleCaptionsFlush(): void {
@@ -137,13 +161,61 @@ export function isGeminiConfigured(): boolean {
   return Boolean((process.env.GEMINI_API_KEY || '').trim());
 }
 
+export function getTranslationCacheCount(): number {
+  loadCachesOnce();
+  return Object.keys(translationCache).length;
+}
+
 export function containsChinese(text?: string | null): boolean {
   if (!text) return false;
   return CHINESE_CHAR_RE.test(text);
 }
 
+/**
+ * Strips noisy Chinese/English edition tags (e.g. `(原声版)`, `(普通话版)`, `(HD)`)
+ * so identical movies share cache entries and match TMDB accurately.
+ */
+export function cleanTitleForTranslation(raw: string): string {
+  if (!raw) return '';
+  return raw
+    .replace(
+      /[（(【\[][^）)】\]]*(原声|普通话|国语|粤语|中字|双语|字幕|版|修复|加长|未删减|导演|HD|4K|1080p|720p|TS|TC|CAM|BD|DVD|VIP|完结|更新)[^）)】\]]*[）)】\]]/gi,
+      ' '
+    )
+    .replace(/\b(hd|4k|1080p|720p|cam|ts|tc|bd|dvd|sub|dub|eng|raw)\b/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 function makeTranslationKey(title: string, synopsis?: string): string {
   return `${title.trim()}||${(synopsis || '').trim().slice(0, 80)}`;
+}
+
+async function runGeminiInteraction(
+  client: GoogleGenAI,
+  params: {
+    system_instruction: string;
+    input: string;
+    schema?: Record<string, any>;
+  }
+) {
+  const interactionPayload: any = {
+    model: 'gemini-3.5-flash-lite',
+    system_instruction: params.system_instruction,
+    input: params.input,
+    generation_config: {
+      thinking_level: 'minimal',
+    },
+    store: false,
+  };
+  if (params.schema) {
+    interactionPayload.response_format = {
+      type: 'text',
+      mime_type: 'application/json',
+      schema: params.schema,
+    };
+  }
+  return client.interactions.create(interactionPayload);
 }
 
 async function callGeminiTranslate(
@@ -166,33 +238,25 @@ async function callGeminiTranslate(
   };
 
   try {
+    const cleaned = cleanTitleForTranslation(title) || title;
     const prompt = [
-      `Title: ${title}`,
+      `Title: ${cleaned}`,
       synopsis ? `Synopsis: ${synopsis.slice(0, 420)}` : '',
     ]
       .filter(Boolean)
       .join('\n');
 
-    const interaction = await client.interactions.create({
-      model: 'gemini-helium',
+    const interaction = await runGeminiInteraction(client, {
       system_instruction:
-        'Translate the given movie/series/anime/short drama title and optional synopsis into natural English and Swahili. Return concise clean titles suitable for a streaming app card. Do not include commentary.',
+        'Translate the given movie/series/anime/short drama title and optional synopsis into the official/natural English title (matching TMDB naming when it is a known movie or series) and Swahili. Strip edition labels like Original/Mandarin/HD. Return concise JSON with no commentary.',
       input: prompt,
-      response_format: {
-        type: 'text',
-        mime_type: 'application/json',
-        schema,
-      },
-      generation_config: {
-        thinking_level: 'minimal',
-      },
-      store: false,
+      schema,
     });
 
     const raw = (interaction.output_text || '').trim();
     if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<CachedTranslation>;
-    if (!parsed.titleEn || typeof parsed.titleEn !== 'string') return null;
+    const parsed = parseJsonSafe<Partial<CachedTranslation>>(raw);
+    if (!parsed?.titleEn || typeof parsed.titleEn !== 'string') return null;
 
     return {
       titleEn: parsed.titleEn.trim(),
@@ -205,17 +269,146 @@ async function callGeminiTranslate(
     };
   } catch (err: any) {
     const status = err?.status || err?.statusCode || 0;
-    if (status === 429 || status >= 500) {
-      geminiCircuitUntil = Date.now() + 30_000;
+    const msg = String(err?.message || '');
+    if (status === 429) {
+      geminiCircuitUntil = Date.now() + (msg.toLowerCase().includes('per day') ? 30 * 60_000 : 60_000);
+    } else if (status >= 500) {
+      geminiCircuitUntil = Date.now() + 25_000;
     }
     return null;
   }
 }
 
+/**
+ * Translates up to 25 Chinese movie/series titles in ONE single Gemini JSON request.
+ * Stores results under both raw and cleaned titles for maximum cache reuse.
+ */
+export async function translateTitlesBatch(
+  rawTitles: string[]
+): Promise<Map<string, CachedTranslation>> {
+  loadCachesOnce();
+  const output = new Map<string, CachedTranslation>();
+  if (!isGeminiConfigured() || Date.now() < geminiCircuitUntil) return output;
+
+  const uniqueCleaned = new Map<string, string[]>();
+  for (const raw of rawTitles) {
+    const trimmed = raw.trim();
+    if (!trimmed || !containsChinese(trimmed)) continue;
+    const cleaned = cleanTitleForTranslation(trimmed) || trimmed;
+    const cached = translationCache[cleaned] || translationCache[trimmed];
+    if (cached && cached.titleEn && !containsChinese(cached.titleEn)) {
+      output.set(trimmed, cached);
+      output.set(cleaned, cached);
+      continue;
+    }
+    const list = uniqueCleaned.get(cleaned) || [];
+    list.push(trimmed);
+    uniqueCleaned.set(cleaned, list);
+  }
+
+  const pending = Array.from(uniqueCleaned.keys()).slice(0, 12);
+  if (pending.length === 0) return output;
+
+  const client = getGeminiClient();
+  if (!client) return output;
+
+  const schema = {
+    type: 'object',
+    properties: {
+      items: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: {
+            i: { type: 'number' },
+            en: { type: 'string' },
+          },
+          required: ['i', 'en'],
+        },
+      },
+    },
+    required: ['items'],
+  };
+
+  const startedAt = Date.now();
+  lastTranslateDiag = `calling:${pending.length}`;
+
+  try {
+    const numbered = pending.map((t, idx) => `${idx}: ${t}`).join('\n');
+    const interaction = await runGeminiInteraction(client, {
+      system_instruction:
+        'Translate each numbered Chinese movie/series/anime/short-drama title into its exact official English title (matching TMDB/IMDb naming when known). Never include Chinese characters in "en". Return JSON only.',
+      input: numbered,
+      schema,
+    });
+
+    const elapsed = Date.now() - startedAt;
+    const raw = (interaction.output_text || '').trim();
+    if (!raw) {
+      lastTranslateDiag = `empty:${elapsed}ms`;
+      return output;
+    }
+    const parsed = parseJsonSafe<{
+      items?: Array<{ i: number; en: string }>;
+    }>(raw);
+    if (!parsed || !Array.isArray(parsed.items)) {
+      lastTranslateDiag = `bad_json:${elapsed}ms`;
+      return output;
+    }
+
+    let translatedCount = 0;
+    const now = Date.now();
+    for (const entry of parsed.items) {
+      const idx = Number(entry?.i);
+      const en = typeof entry?.en === 'string' ? entry.en.trim() : '';
+      if (!Number.isInteger(idx) || idx < 0 || idx >= pending.length || !en) continue;
+      if (containsChinese(en)) continue;
+      const cleaned = pending[idx];
+      const existing = translationCache[cleaned];
+      const record: CachedTranslation = {
+        ...existing,
+        titleEn: en,
+        updatedAt: now,
+      };
+      translationCache[cleaned] = record;
+      output.set(cleaned, record);
+
+      const rawAliases = uniqueCleaned.get(cleaned) || [];
+      for (const alias of rawAliases) {
+        translationCache[alias] = record;
+        output.set(alias, record);
+      }
+      translatedCount++;
+    }
+    lastTranslateDiag = `ok:${translatedCount}/${pending.length}:${elapsed}ms`;
+    if (translatedCount > 0) scheduleTranslationFlush();
+  } catch (err: any) {
+    const status = err?.status || err?.statusCode || 0;
+    const elapsed = Date.now() - startedAt;
+    const msg = String(err?.message || '');
+    lastTranslateDiag = `err:${status}:${elapsed}ms:${msg.slice(0, 80)}`;
+    console.warn('[NeliTv Translate] batch error:', lastTranslateDiag);
+    if (status === 429) {
+      geminiCircuitUntil = Date.now() + (msg.toLowerCase().includes('per day') ? 30 * 60_000 : 60_000);
+    } else if (status >= 500) {
+      geminiCircuitUntil = Date.now() + 25_000;
+    }
+  }
+
+  return output;
+}
+
 export function getCachedTranslation(title: string, synopsis?: string): CachedTranslation | null {
   loadCachesOnce();
-  const key = makeTranslationKey(title, synopsis);
-  return translationCache[key] || translationCache[title.trim()] || null;
+  const trimmed = title.trim();
+  const cleaned = cleanTitleForTranslation(trimmed);
+  const key = makeTranslationKey(trimmed, synopsis);
+  return (
+    translationCache[key] ||
+    translationCache[trimmed] ||
+    (cleaned ? translationCache[cleaned] : undefined) ||
+    null
+  );
 }
 
 export function applyCachedTranslation(item: VodItem): VodItem {
@@ -225,15 +418,26 @@ export function applyCachedTranslation(item: VodItem): VodItem {
   const cached = getCachedTranslation(sourceTitle, sourceSynopsis);
   if (!cached) return item;
 
+  const titleNeedsReplace = containsChinese(item.title) || !item.translated;
+  const synopsisNeedsReplace = containsChinese(item.synopsis) || !item.synopsis;
+
   return {
     ...item,
     originalTitle: sourceTitle,
     originalSynopsis: sourceSynopsis || item.originalSynopsis,
-    title: cached.titleEn || item.title,
+    title:
+      titleNeedsReplace && cached.titleEn && !containsChinese(cached.titleEn)
+        ? cached.titleEn
+        : item.title,
     titleSw: cached.titleSw || item.titleSw,
-    synopsis: cached.synopsisEn || item.synopsis,
+    synopsis:
+      synopsisNeedsReplace && cached.synopsisEn && !containsChinese(cached.synopsisEn)
+        ? cached.synopsisEn
+        : item.synopsis,
     synopsisSw: cached.synopsisSw || item.synopsisSw,
-    translated: true,
+    translated: Boolean(
+      item.translated || (cached.titleEn && !containsChinese(cached.titleEn))
+    ),
   };
 }
 
@@ -244,8 +448,11 @@ export async function translateTextPair(
   loadCachesOnce();
   const cleanTitle = title.trim();
   if (!cleanTitle) return null;
+  const cleaned = cleanTitleForTranslation(cleanTitle) || cleanTitle;
   const key = makeTranslationKey(cleanTitle, synopsis);
-  if (translationCache[key]) return translationCache[key];
+  if (translationCache[key] && (!synopsis || translationCache[key].synopsisEn)) {
+    return translationCache[key];
+  }
 
   const existing = inflightTranslations.get(key);
   if (existing) return existing;
@@ -254,9 +461,8 @@ export async function translateTextPair(
     .then((result) => {
       if (result) {
         translationCache[key] = result;
-        if (!translationCache[cleanTitle]) {
-          translationCache[cleanTitle] = result;
-        }
+        translationCache[cleanTitle] = result;
+        translationCache[cleaned] = result;
         scheduleTranslationFlush();
       }
       return result;
@@ -276,9 +482,12 @@ export function enqueueBackgroundTranslation(item: VodItem): void {
   const sourceSynopsis = item.originalSynopsis || item.synopsis || '';
   if (!containsChinese(sourceTitle) && !containsChinese(sourceSynopsis)) return;
 
-  const key = makeTranslationKey(sourceTitle, sourceSynopsis);
-  if (translationCache[key] || queuedKeys.has(key)) return;
-  if (backgroundQueue.length > 200) return;
+  const cleaned = cleanTitleForTranslation(sourceTitle) || sourceTitle;
+  const key = makeTranslationKey(cleaned, sourceSynopsis);
+  if (translationCache[cleaned] && !containsChinese(translationCache[cleaned].titleEn)) {
+    return;
+  }
+  if (queuedKeys.has(key) || backgroundQueue.length > 400) return;
 
   queuedKeys.add(key);
   backgroundQueue.push({ key, title: sourceTitle, synopsis: sourceSynopsis });
@@ -291,12 +500,11 @@ async function drainBackgroundQueue(): Promise<void> {
   try {
     while (backgroundQueue.length > 0) {
       if (Date.now() < geminiCircuitUntil) break;
-      const job = backgroundQueue.shift();
-      if (!job) break;
-      queuedKeys.delete(job.key);
-      if (translationCache[job.key]) continue;
-      await translateTextPair(job.title, job.synopsis);
-      await new Promise((r) => setTimeout(r, 150));
+      const chunk = backgroundQueue.splice(0, 12);
+      for (const job of chunk) queuedKeys.delete(job.key);
+      const titles = chunk.map((j) => j.title);
+      await translateTitlesBatch(titles);
+      await new Promise((r) => setTimeout(r, 250));
     }
   } finally {
     backgroundRunning = false;
@@ -304,78 +512,77 @@ async function drainBackgroundQueue(): Promise<void> {
 }
 
 /**
- * Translates a slice of items within a strict inline deadline (e.g. 1.8s) so /api/search
- * stays responsive. Remaining Chinese items are translated asynchronously in the background.
+ * Translates a slice of items using fast SINGLE-CALL batch Gemini translation
+ * within a strict inline deadline so catalog/rails/search stay snappy.
  */
 export async function translateItemsBounded(
   items: VodItem[],
-  budgetMs = 1800,
-  maxInline = 6
+  budgetMs = 3000,
+  maxInline = 24
 ): Promise<VodItem[]> {
   loadCachesOnce();
-  // First apply any cached translations instantly
   const hydrated = items.map(applyCachedTranslation);
 
   if (!isGeminiConfigured()) return hydrated;
 
-  const needsTranslation = hydrated.filter(
-    (it) => !it.translated && (containsChinese(it.title) || containsChinese(it.synopsis))
+  const needsTitleTranslation = hydrated.filter((it) => containsChinese(it.title));
+  const needsSynopsisOnly = hydrated.filter(
+    (it) => !containsChinese(it.title) && containsChinese(it.synopsis)
   );
 
-  if (needsTranslation.length === 0) return hydrated;
-
-  // Queue everything beyond maxInline for background translation
-  const inlineBatch = needsTranslation.slice(0, maxInline);
-  for (const bgItem of needsTranslation.slice(maxInline)) {
-    enqueueBackgroundTranslation(bgItem);
+  // Single item detail page: translate both title and synopsis together
+  if (items.length === 1 && (needsTitleTranslation.length === 1 || needsSynopsisOnly.length === 1)) {
+    const target = hydrated[0];
+    const srcTitle = target.originalTitle || target.title;
+    const srcSynopsis = target.originalSynopsis || target.synopsis || '';
+    const timeout = new Promise<null>((r) => setTimeout(() => r(null), budgetMs));
+    const res = await Promise.race([translateTextPair(srcTitle, srcSynopsis), timeout]);
+    if (!res) return hydrated;
+    return [
+      {
+        ...target,
+        originalTitle: srcTitle,
+        originalSynopsis: srcSynopsis || target.originalSynopsis,
+        title: res.titleEn && !containsChinese(res.titleEn) ? res.titleEn : target.title,
+        titleSw: res.titleSw || target.titleSw,
+        synopsis: res.synopsisEn || target.synopsis,
+        synopsisSw: res.synopsisSw || target.synopsisSw,
+        translated: true,
+      },
+    ];
   }
 
-  let timedOut = false;
-  const timeoutPromise = new Promise<'timeout'>((resolve) => {
-    setTimeout(() => {
-      timedOut = true;
-      resolve('timeout');
-    }, budgetMs);
-  });
+  if (needsTitleTranslation.length === 0) return hydrated;
 
-  const translateAllPromise = Promise.all(
-    inlineBatch.map(async (it) => {
-      const srcTitle = it.originalTitle || it.title;
-      const srcSynopsis = it.originalSynopsis || it.synopsis || '';
-      const result = await translateTextPair(srcTitle, srcSynopsis);
-      return { id: it.id, result };
-    })
+  const inlineBatch = needsTitleTranslation.slice(0, maxInline);
+  for (const bg of needsTitleTranslation.slice(maxInline)) {
+    enqueueBackgroundTranslation(bg);
+  }
+
+  const timeoutPromise = new Promise<'timeout'>((resolve) =>
+    setTimeout(() => resolve('timeout'), budgetMs)
   );
 
-  const raceResult = await Promise.race([translateAllPromise, timeoutPromise]);
+  const batchPromise = translateTitlesBatch(
+    inlineBatch.map((it) => it.originalTitle || it.title)
+  );
 
-  if (raceResult === 'timeout') {
-    for (const item of inlineBatch) {
-      enqueueBackgroundTranslation(item);
-    }
+  const race = await Promise.race([batchPromise, timeoutPromise]);
+  if (race === 'timeout') {
+    for (const it of inlineBatch) enqueueBackgroundTranslation(it);
     return hydrated;
   }
 
-  const byId = new Map<string, CachedTranslation>();
-  for (const entry of raceResult) {
-    if (entry.result) {
-      byId.set(entry.id, entry.result);
-    }
-  }
-
-  if (timedOut) return hydrated;
-
   return hydrated.map((it) => {
-    const tr = byId.get(it.id);
-    if (!tr) return it;
+    const src = (it.originalTitle || it.title).trim();
+    const cleaned = cleanTitleForTranslation(src) || src;
+    const tr = race.get(src) || race.get(cleaned);
+    if (!tr || !tr.titleEn) return it;
     return {
       ...it,
-      originalTitle: it.originalTitle || it.title,
-      originalSynopsis: it.originalSynopsis || it.synopsis,
-      title: tr.titleEn || it.title,
+      originalTitle: src,
+      title: containsChinese(it.title) ? tr.titleEn : it.title,
       titleSw: tr.titleSw || it.titleSw,
-      synopsis: tr.synopsisEn || it.synopsis,
-      synopsisSw: tr.synopsisSw || it.synopsisSw,
       translated: true,
     };
   });
@@ -469,8 +676,7 @@ export async function generateCaptionsVtt(
 
     const interaction = await client.interactions.create({
       model: 'gemini-helium',
-      system_instruction:
-        `You generate clean, concise WebVTT opening-summary subtitle cues strictly in ${targetLang}. Keep each cue under 80 characters.`,
+      system_instruction: `You generate clean, concise WebVTT opening-summary subtitle cues strictly in ${targetLang}. Keep each cue under 80 characters.`,
       input: prompt,
       response_format: {
         type: 'text',

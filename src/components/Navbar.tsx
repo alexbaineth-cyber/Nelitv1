@@ -45,6 +45,7 @@ export const Navbar: React.FC<NavbarProps> = ({
     activeTab === 'shorts' ||
     activeTab === 'anime' ||
     activeTab === 'midnight' ||
+    activeTab === 'vod-details' ||
     activeTab === 'vod-watch';
 
   const goHome = () => {
@@ -58,13 +59,13 @@ export const Navbar: React.FC<NavbarProps> = ({
   };
 
   return (
-    <header className="sticky top-0 z-40 w-full bg-[#0b0e14]/95 backdrop-blur-md border-b border-white/[0.08]">
+    <header className="sticky top-0 z-40 w-full bg-[#0A0A0F]/95 backdrop-blur-md border-b border-white/[0.08]">
       <div className="max-w-[1680px] mx-auto px-4 sm:px-8 h-16 flex items-center justify-between gap-3 sm:gap-5">
         {/* Brand Wordmark */}
         <button
           onClick={goHome}
           className="flex items-center gap-2 focus:outline-none cursor-pointer whitespace-nowrap shrink-0"
-          title="NeliTv Nyumbani"
+          title="NeliTv Home"
         >
           <NeliTvBrandMark size="sm" />
         </button>
@@ -111,7 +112,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             }`}
           >
             <Tv className="w-4 h-4" />
-            <span>Vituo</span>
+            <span>Channels</span>
           </button>
         </nav>
 
@@ -132,7 +133,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               {isAdFree ? (
                 <button
                   onClick={() => setActiveTab('account')}
-                  title="VIP Hai — Bila Matangazo Yote"
+                  title="Active VIP — Ad-Free"
                   className="py-1.5 px-3 rounded-lg bg-[#1ce783]/15 border border-[#1ce783]/40 text-[#1ce783] text-xs font-extrabold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <Crown className="w-3.5 h-3.5" />
@@ -142,7 +143,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 onOpenPaywall && (
                   <button
                     onClick={onOpenPaywall}
-                    title="Fungua Chaneli Zote + Ondoa Matangazo"
+                    title="Unlock All Channels + Ad-Free"
                     className="py-1.5 px-3 rounded-lg bg-amber-400 hover:bg-amber-300 text-[#0b0e14] text-xs font-extrabold flex items-center gap-1.5 active:scale-95 transition whitespace-nowrap shrink-0 cursor-pointer"
                   >
                     <Crown className="w-3.5 h-3.5" />
@@ -154,18 +155,18 @@ export const Navbar: React.FC<NavbarProps> = ({
               {onOpenDownloadModal && (
                 <button
                   onClick={onOpenDownloadModal}
-                  title="Pakua NeliTv APK (Android & Smart TV)"
-                  className="py-1.5 px-3 rounded-lg bg-[#1ce783] hover:bg-[#19d377] text-[#04120b] text-xs font-bold flex items-center gap-1.5 active:scale-95 transition whitespace-nowrap shrink-0 cursor-pointer"
+                  title="Get NeliTv Android App"
+                  className="py-1.5 px-3 rounded-lg neli-neon-gradient hover:brightness-110 text-white text-xs font-bold flex items-center gap-1.5 active:scale-95 transition whitespace-nowrap shrink-0 cursor-pointer shadow-sm shadow-[#F41E83]/30"
                 >
                   <Download className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">Pakua</span>
+                  <span className="hidden sm:inline">Get App</span>
                 </button>
               )}
 
               {isLoggedIn ? (
                 <button
                   onClick={() => setActiveTab('account')}
-                  title={displayName || phone || 'Akaunti'}
+                  title={displayName || phone || 'Account'}
                   className={`w-9 h-9 rounded-full border flex items-center justify-center overflow-hidden transition shrink-0 cursor-pointer ${
                     activeTab === 'account'
                       ? 'border-white ring-2 ring-white/25'
@@ -187,11 +188,11 @@ export const Navbar: React.FC<NavbarProps> = ({
               ) : (
                 <button
                   onClick={() => setLoginModalOpen(true)}
-                  title="Ingia au Jisajili"
+                  title="Sign In or Register"
                   className="w-9 h-9 md:w-auto md:px-3 md:py-1.5 rounded-lg bg-white/[0.07] hover:bg-white/[0.14] border border-white/10 text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition shrink-0 cursor-pointer"
                 >
                   <LogIn className="w-3.5 h-3.5" />
-                  <span className="hidden md:inline whitespace-nowrap">Ingia</span>
+                  <span className="hidden md:inline whitespace-nowrap">Sign In</span>
                 </button>
               )}
             </>
@@ -219,7 +220,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               onClick={() => setActiveTab(tab.id)}
               className={`px-3 py-1.5 rounded-lg text-[11px] font-semibold whitespace-nowrap shrink-0 transition cursor-pointer ${
                 active
-                  ? 'bg-[#F41E83] text-white'
+                  ? 'neli-neon-gradient text-white shadow-sm'
                   : 'bg-white/[0.05] text-slate-300'
               }`}
             >

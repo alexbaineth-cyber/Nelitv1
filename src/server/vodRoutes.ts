@@ -5,27 +5,35 @@ import { CHANNELS_DATA } from '../data/channels.ts';
 import { assertSafeProxyUrl, rewriteHlsManifest } from './vodSecurity.ts';
 import {
   applyCachedTranslation,
-  enqueueBackgroundTranslation,
+  containsChinese,
   generateCaptionsVtt,
+  getLastTranslateDiag,
+  getTranslationCacheCount,
   isGeminiConfigured,
   translateItemsBounded,
 } from './vodTranslation.ts';
 import {
   applyCachedTmdb,
   enrichVodItemWithTmdb,
+  getTmdbCacheCount,
   isTmdbConfigured,
+  isTmdbPoster,
   lookupTmdb,
 } from './vodTmdb.ts';
 import {
+  autoTranslateAndEnrichItems,
   fetchHongniuCategoryPage,
   fetchHongniuEpisodesForId,
   fetchWorkerMeta,
   findVodItemById,
   getCatalogSnapshot,
+  isBackgroundEnrichRunning,
   loadWarmCatalogCache,
   refreshCatalog,
   searchHongniuLive,
   searchWorkerEdge,
+  startBackgroundEnrichment,
+  updateCatalogItemsInPlace,
   upsertDynamicItems,
 } from './vodSources.ts';
 
@@ -232,9 +240,13 @@ async function computeSearch(
   const start = (safePage - 1) * limit;
   const pageSlice = merged.slice(start, start + limit);
 
-  // Bounded inline Gemini translation (~1.8s budget); remaining titles finish in background
-  const translatedSlice = await translateItemsBounded(pageSlice, 1800, 6);
-  const enrichedSlice = translatedSlice.map((it) => applyCachedTmdb(it));
+  // Batch translate Chinese titles to English & auto-match real TMDB posters inline
+  const enrichedSlice = await autoTranslateAndEnrichItems(pageSlice, {
+    translateBudgetMs: 2600,
+    tmdbBudgetMs: 2800,
+    maxItems: 24,
+    concurrency: 6,
+  });
 
   const liveTvMatches =
     contentType === 'all' || contentType === 'livetv' || contentType === ''
@@ -257,27 +269,39 @@ async function computeSearch(
 }
 
 export function registerVodRoutes(app: Express): void {
-  // Warm disk cache immediately & kick off non-blocking background refresh
+  // Warm disk cache immediately & kick off non-blocking background refresh + enrichment
   loadWarmCatalogCache();
   setTimeout(() => {
     void refreshCatalog(false);
   }, 500);
+  setTimeout(() => {
+    void startBackgroundEnrichment(15);
+  }, 4000);
 
   // Background refresh every 15 minutes
   setInterval(() => {
     void refreshCatalog(false);
   }, 15 * 60_000).unref();
 
-  // 1. Health, category breakdown & NeliPlay Worker CDN meta (non-secret booleans only)
+  // Gentle ongoing auto-translation & TMDB enrichment sweep every 5 minutes
+  setInterval(() => {
+    void startBackgroundEnrichment(10);
+  }, 5 * 60_000).unref();
+
+  // 1. Health, category breakdown & NeliPlay Worker CDN meta (non-secret booleans & counts only)
   app.get('/api/vod/health', (_req: Request, res: Response) => {
     const snap = getCatalogSnapshot();
     const counts = { movie: 0, series: 0, short_drama: 0, anime: 0, midnight: 0 };
+    let tmdbPosterCount = 0;
+    let chineseTitleCount = 0;
     for (const it of snap.items) {
       if (it.isAdult || it.ageRating === '18+') counts.midnight++;
       else if (it.contentType === 'short_drama') counts.short_drama++;
       else if (it.contentType === 'anime') counts.anime++;
       else if (it.contentType === 'series') counts.series++;
       else counts.movie++;
+      if (isTmdbPoster(it.posterUrl)) tmdbPosterCount++;
+      if (containsChinese(it.title)) chineseTitleCount++;
     }
     res.set(CACHE_HEADERS).json({
       success: true,
@@ -293,6 +317,14 @@ export function registerVodRoutes(app: Express): void {
       workerMeta: snap.workerMeta,
       geminiConfigured: isGeminiConfigured(),
       tmdbConfigured: isTmdbConfigured(),
+      enrichmentStats: {
+        translationsCached: getTranslationCacheCount(),
+        tmdbCached: getTmdbCacheCount(),
+        tmdbPosterCount,
+        chineseTitleCount,
+        backgroundEnrichRunning: isBackgroundEnrichRunning(),
+        lastTranslateStatus: getLastTranslateDiag(),
+      },
       stale: snap.stale,
       activeUpstreamSearches,
       lastRefreshAt: snap.lastRefreshMs ? new Date(snap.lastRefreshMs).toISOString() : null,
@@ -312,11 +344,135 @@ export function registerVodRoutes(app: Express): void {
     });
   });
 
-  // 2. Catalog listing by contentType tab
+  // 1c. Curated Netflix/NeliPlay-style horizontal rails & hero spotlight for Movies / Series / Anime / Midnight
+  app.get('/api/vod/rails', async (req: Request, res: Response) => {
+    try {
+      const contentType = String(req.query.contentType || 'movie').toLowerCase().trim();
+      let snap = getCatalogSnapshot();
+      if (snap.items.length === 0) {
+        await refreshCatalog(true).catch(() => {});
+        snap = getCatalogSnapshot();
+      } else if (snap.stale) {
+        void refreshCatalog(false);
+      }
+
+      const pool = snap.items.filter((item) => {
+        if (contentType === 'midnight') return Boolean(item.isAdult || item.ageRating === '18+');
+        return matchesContentType(item, contentType);
+      });
+
+      const withPoster = pool.filter((it) => Boolean(it.posterUrl));
+      const base = withPoster.length >= 16 ? withPoster : pool;
+
+      // Score helper: favor English titles + real TMDB posters + backdrops + ratings
+      const qualityScore = (it: VodItem) =>
+        (containsChinese(it.title) ? -40 : 25) +
+        (isTmdbPoster(it.posterUrl) ? 30 : 0) +
+        (it.backdropUrl && isTmdbPoster(it.backdropUrl) ? 15 : 0) +
+        (it.tmdbId ? 10 : 0) +
+        (it.rating || 0) * 2;
+
+      // Hero spotlight: prefer English + TMDB backdrop + synopsis + high rating
+      const heroCandidates = base
+        .filter((it) => Boolean(it.backdropUrl || it.posterUrl) && Boolean(it.synopsis))
+        .sort((a, b) => qualityScore(b) - qualityScore(a) || (b.year || '').localeCompare(a.year || ''));
+      const rawHero = (heroCandidates.length >= 6 ? heroCandidates : base).slice(0, 8);
+
+      // Recommended: highest rated / TMDB enriched English mix
+      const rawRecommended = [...base]
+        .sort((a, b) => qualityScore(b) - qualityScore(a))
+        .slice(0, 16);
+
+      // Most Watched (Top 10 ranked): prefer English/TMDB with rich episodes/ratings
+      const rawMostWatched = [...base]
+        .sort(
+          (a, b) =>
+            (isTmdbPoster(b.posterUrl) && !containsChinese(b.title) ? 1 : 0) -
+              (isTmdbPoster(a.posterUrl) && !containsChinese(a.title) ? 1 : 0) ||
+            (b.rating || 0) - (a.rating || 0) ||
+            (b.episodes.length || 0) - (a.episodes.length || 0)
+        )
+        .slice(0, 10);
+
+      // Recently Added (newest year / date, favoring real TMDB posters & English titles)
+      const rawRecentlyAdded = [...base]
+        .sort(
+          (a, b) =>
+            (isTmdbPoster(b.posterUrl) && !containsChinese(b.title) ? 1 : 0) -
+              (isTmdbPoster(a.posterUrl) && !containsChinese(a.title) ? 1 : 0) ||
+            (b.year || '').localeCompare(a.year || '') ||
+            (b.updatedAt || '').localeCompare(a.updatedAt || '')
+        )
+        .slice(0, 16);
+
+      // Top of the Week (high rating + TMDB enriched + variety offset)
+      const weekPool = [...base]
+        .filter((it) => (it.rating || 0) >= 6 || Boolean(it.tmdbId) || isTmdbPoster(it.posterUrl))
+        .sort((a, b) => qualityScore(b) - qualityScore(a));
+      const rawTopOfWeek = (weekPool.length >= 24 ? weekPool.slice(12, 28) : base.slice(0, 16));
+
+      // Genre rows (top 4 genres with >= 8 items)
+      const byGenre = new Map<string, VodItem[]>();
+      const sortedForGenres = [...base].sort((a, b) => qualityScore(b) - qualityScore(a));
+      for (const it of sortedForGenres) {
+        for (const g of it.genres) {
+          if (!g || g === 'Movie' || g === 'Series' || g === 'Latest') continue;
+          const list = byGenre.get(g) || [];
+          if (list.length < 16) list.push(it);
+          byGenre.set(g, list);
+        }
+      }
+      const rawGenreRows = Array.from(byGenre.entries())
+        .filter(([, list]) => list.length >= 8)
+        .sort((a, b) => b[1].length - a[1].length)
+        .slice(0, 4);
+
+      // Auto-translate any Chinese titles & fetch real TMDB posters across all visible rails!
+      const uniqueVisible = new Map<string, VodItem>();
+      for (const it of [...rawHero, ...rawRecommended, ...rawMostWatched, ...rawRecentlyAdded, ...rawTopOfWeek]) {
+        if (!uniqueVisible.has(it.id)) uniqueVisible.set(it.id, it);
+      }
+      const needsEnrich = Array.from(uniqueVisible.values()).filter(
+        (it) => containsChinese(it.title) || (!it.isAdult && it.ageRating !== '18+' && !isTmdbPoster(it.posterUrl))
+      );
+      if (needsEnrich.length > 0) {
+        await autoTranslateAndEnrichItems(needsEnrich, {
+          translateBudgetMs: 3600,
+          tmdbBudgetMs: 3800,
+          maxItems: 28,
+          concurrency: 6,
+        });
+      }
+
+      const resolveFresh = (list: VodItem[]) =>
+        list.map((it) => applyCachedTmdb(applyCachedTranslation(findVodItemById(it.id) || it)));
+
+      res.set('Cache-Control', 'public, max-age=20, s-maxage=60, stale-while-revalidate=120').json({
+        success: true,
+        contentType,
+        hero: resolveFresh(rawHero),
+        recommended: resolveFresh(rawRecommended),
+        mostWatched: resolveFresh(rawMostWatched),
+        recentlyAdded: resolveFresh(rawRecentlyAdded),
+        topOfWeek: resolveFresh(rawTopOfWeek),
+        genreRows: rawGenreRows.map(([genre, items]) => ({ genre, items: resolveFresh(items) })),
+        total: pool.length,
+        serverTotal: snap.workerMeta?.totalServerItems || 0,
+      });
+    } catch (err: any) {
+      res.status(500).json({ success: false, error: err?.message || 'Failed to load rails' });
+    }
+  });
+
+  // 2. Catalog listing by contentType tab with Genre, Country, Language, Year & Text filters
   app.get('/api/vod/catalog', async (req: Request, res: Response) => {
     try {
       const contentType = String(req.query.contentType || 'all').toLowerCase().trim();
       const genre = String(req.query.genre || 'All').trim();
+      const country = String(req.query.country || 'All').trim();
+      const language = String(req.query.language || 'All').trim();
+      const year = String(req.query.year || 'All').trim();
+      const q = String(req.query.q || '').trim();
       const page = Math.max(1, Number.parseInt(String(req.query.page || '1'), 10) || 1);
       const limit = Math.min(60, Math.max(1, Number.parseInt(String(req.query.limit || '24'), 10) || 24));
       const includeAdult = req.query.includeAdult === '1';
@@ -335,7 +491,6 @@ export function registerVodRoutes(app: Express): void {
         return matchesContentType(item, contentType);
       });
 
-      // If user paginates beyond local Hongniu cache for a specific tab, fetch upstream page on demand
       let combinedPool = pool;
       if (
         page > 1 &&
@@ -360,40 +515,89 @@ export function registerVodRoutes(app: Express): void {
       }
 
       const genreCounts = new Map<string, number>();
+      const countryCounts = new Map<string, number>();
+      const languageCounts = new Map<string, number>();
+      const yearCounts = new Map<string, number>();
+
       for (const it of combinedPool) {
         for (const g of it.genres) {
           if (g) genreCounts.set(g, (genreCounts.get(g) || 0) + 1);
         }
+        if (it.area) countryCounts.set(it.area, (countryCounts.get(it.area) || 0) + 1);
+        if (it.language) languageCounts.set(it.language, (languageCounts.get(it.language) || 0) + 1);
+        if (it.year && /^\d{4}$/.test(it.year)) yearCounts.set(it.year, (yearCounts.get(it.year) || 0) + 1);
       }
+
       const genres = [
         'All',
         ...Array.from(genreCounts.entries())
           .sort((a, b) => b[1] - a[1])
-          .slice(0, 14)
+          .slice(0, 16)
           .map(([g]) => g),
       ];
+      const countries = [
+        'All',
+        ...Array.from(countryCounts.entries())
+          .sort((a, b) => b[1] - a[1])
+          .slice(0, 20)
+          .map(([c]) => c),
+      ];
+      const languages = [
+        'All',
+        ...Array.from(languageCounts.entries())
+          .sort((a, b) => b[1] - a[1])
+          .slice(0, 16)
+          .map(([l]) => l),
+      ];
+      const years = [
+        'All',
+        ...Array.from(yearCounts.keys())
+          .sort((a, b) => b.localeCompare(a))
+          .slice(0, 18),
+      ];
 
-      const filtered = combinedPool.filter((it) => matchesGenre(it, genre));
+      const lowerCountry = country.toLowerCase();
+      const lowerLang = language.toLowerCase();
+
+      const filtered = combinedPool.filter((it) => {
+        if (!matchesGenre(it, genre)) return false;
+        if (country && lowerCountry !== 'all') {
+          const itemArea = (it.area || '').toLowerCase();
+          if (itemArea !== lowerCountry && !itemArea.includes(lowerCountry)) return false;
+        }
+        if (language && lowerLang !== 'all') {
+          const itemLang = (it.language || '').toLowerCase();
+          if (itemLang !== lowerLang) return false;
+        }
+        if (year && year.toLowerCase() !== 'all' && it.year !== year) return false;
+        if (q && !matchesQuery(it, q)) return false;
+        return true;
+      });
+
       const total = filtered.length;
       const totalPages = Math.max(1, Math.ceil(total / limit));
       const safePage = Math.min(page, totalPages);
       const slice = filtered.slice((safePage - 1) * limit, safePage * limit);
 
-      // Enqueue background translation for any Chinese titles on the visible page
-      for (const it of slice) {
-        enqueueBackgroundTranslation(it);
-      }
+      // Batch translate Chinese titles to English & auto-match real TMDB posters for this page slice
+      const enrichedSlice = await autoTranslateAndEnrichItems(slice, {
+        translateBudgetMs: 5500,
+        tmdbBudgetMs: 4500,
+        maxItems: 28,
+        concurrency: 6,
+      });
 
-      const translatedSlice = await translateItemsBounded(slice, 1200, 4);
-
-      res.set(CACHE_HEADERS).json({
+      res.set('Cache-Control', 'public, max-age=20, s-maxage=60, stale-while-revalidate=120').json({
         success: true,
-        items: translatedSlice.map((it) => applyCachedTmdb(it)),
+        items: enrichedSlice,
         total,
         page: safePage,
         limit,
         totalPages,
         genres,
+        countries,
+        languages,
+        years,
         sources: {
           github: snap.githubCount,
           worker: snap.workerCount,
@@ -457,19 +661,36 @@ export function registerVodRoutes(app: Express): void {
         }
       }
 
-      // Translate title/synopsis first so TMDB matching works for Chinese titles
-      const [translated] = await translateItemsBounded([applyCachedTranslation(hydratedItem)], 2200, 1);
+      // Translate Chinese title/synopsis first so TMDB lookup gets an accurate English match
+      const [translated] = await translateItemsBounded(
+        [applyCachedTranslation(hydratedItem)],
+        3200,
+        1
+      );
       const enriched = await enrichVodItemWithTmdb(translated || hydratedItem);
+      updateCatalogItemsInPlace([enriched]);
 
       const snap = getCatalogSnapshot();
-      const related = snap.items
+      const rawRelated = snap.items
         .filter(
           (other) =>
             other.id !== enriched.id &&
             other.contentType === enriched.contentType &&
             Boolean(other.isAdult) === Boolean(enriched.isAdult)
         )
+        .sort(
+          (a, b) =>
+            (isTmdbPoster(b.posterUrl) && !containsChinese(b.title) ? 1 : 0) -
+            (isTmdbPoster(a.posterUrl) && !containsChinese(a.title) ? 1 : 0)
+        )
         .slice(0, 12);
+
+      const related = await autoTranslateAndEnrichItems(rawRelated, {
+        translateBudgetMs: 1800,
+        tmdbBudgetMs: 2000,
+        maxItems: 12,
+        concurrency: 6,
+      });
 
       res.set(CACHE_HEADERS).json({
         success: true,

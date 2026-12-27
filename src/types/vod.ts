@@ -52,15 +52,19 @@ export interface VodItem {
   backdropUrl?: string;
   year?: string;
   rating?: number;
+  voteCount?: number;
+  tagline?: string;
   genres: string[];
   genre: string;
   ageRating?: string;
   isAdult?: boolean;
   aspectRatio?: '16:9' | '9:16' | '2:3';
   area?: string;
+  countries?: string[];
   language?: string;
   remarks?: string;
   duration?: string;
+  status?: string;
   trailerUrl?: string;
   tmdbId?: number;
   tmdbType?: 'movie' | 'tv';
@@ -80,6 +84,9 @@ export interface VodCatalogResponse {
   limit: number;
   totalPages: number;
   genres: string[];
+  countries?: string[];
+  languages?: string[];
+  years?: string[];
   sources: {
     github: number;
     worker: number;
@@ -94,6 +101,22 @@ export interface VodCatalogResponse {
   };
   shardsLoaded?: number;
   stale?: boolean;
+}
+
+export interface VodRailsResponse {
+  success: boolean;
+  contentType: string;
+  hero: VodItem[];
+  recommended: VodItem[];
+  mostWatched: VodItem[];
+  recentlyAdded: VodItem[];
+  topOfWeek: VodItem[];
+  genreRows: Array<{
+    genre: string;
+    items: VodItem[];
+  }>;
+  total: number;
+  serverTotal?: number;
 }
 
 export interface VodSearchResponse {

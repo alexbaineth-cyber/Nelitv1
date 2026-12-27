@@ -16,8 +16,11 @@ import {
   AlertTriangle,
   Loader2,
   ShieldCheck,
+  ListVideo,
+  ChevronRight,
+  X,
 } from 'lucide-react';
-import { CAPTION_LANGUAGES, type CaptionLangCode } from '../types/vod.ts';
+import { CAPTION_LANGUAGES, type CaptionLangCode, type VodEpisode } from '../types/vod.ts';
 import { buildCaptionsUrl, buildStreamProxyUrl } from '../lib/vodApi.ts';
 
 interface VodPlayerProps {
@@ -29,6 +32,11 @@ interface VodPlayerProps {
   theaterMode: boolean;
   onToggleTheater: () => void;
   onEnded?: () => void;
+  episodes?: VodEpisode[];
+  activeEpisodeId?: string;
+  onSelectEpisode?: (ep: VodEpisode) => void;
+  onNextEpisode?: () => void;
+  hasNextEpisode?: boolean;
 }
 
 interface QualityOption {
@@ -58,6 +66,11 @@ export const VodPlayer: React.FC<VodPlayerProps> = ({
   theaterMode,
   onToggleTheater,
   onEnded,
+  episodes = [],
+  activeEpisodeId,
+  onSelectEpisode,
+  onNextEpisode,
+  hasNextEpisode = false,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -84,7 +97,7 @@ export const VodPlayer: React.FC<VodPlayerProps> = ({
   const [selectedQuality, setSelectedQuality] = useState(-1);
   const [selectedCaption, setSelectedCaption] = useState<CaptionLangCode | 'off'>('off');
 
-  const [openMenu, setOpenMenu] = useState<'none' | 'captions' | 'settings'>('none');
+  const [openMenu, setOpenMenu] = useState<'none' | 'captions' | 'settings' | 'episodes'>('none');
 
   const effectiveUrl = useProxy ? buildStreamProxyUrl(streamUrl) : streamUrl;
   const isM3u8 = streamUrl.toLowerCase().includes('.m3u8');
@@ -461,7 +474,7 @@ export const VodPlayer: React.FC<VodPlayerProps> = ({
           aria-label="Play video"
           className="absolute inset-0 z-10 flex items-center justify-center cursor-pointer"
         >
-          <div className="w-16 h-16 rounded-full bg-[#F41E83] hover:bg-[#d91774] text-white flex items-center justify-center shadow-2xl shadow-[#F41E83]/40 transition active:scale-95">
+          <div className="w-16 h-16 rounded-full neli-neon-gradient hover:brightness-110 text-white flex items-center justify-center shadow-2xl shadow-[#F41E83]/45 transition active:scale-95">
             <Play className="w-7 h-7 fill-white ml-1" />
           </div>
         </button>
@@ -499,7 +512,47 @@ export const VodPlayer: React.FC<VodPlayerProps> = ({
         </div>
       )}
 
-      {/* Popover Menus: Captions & Settings */}
+      {/* Popover Menus: Captions, Episodes Drawer & Settings */}
+      {openMenu === 'episodes' && episodes.length > 1 && onSelectEpisode && (
+        <div className="absolute right-3 bottom-16 z-40 w-64 max-h-72 flex flex-col rounded-xl bg-[#12121A]/98 border border-white/15 shadow-2xl p-2.5 text-xs">
+          <div className="flex items-center justify-between px-1.5 pb-2 border-b border-white/10 mb-1.5">
+            <span className="font-bold text-white">Episodes</span>
+            <button
+              type="button"
+              onClick={() => setOpenMenu('none')}
+              className="p-1 rounded hover:bg-white/10 text-slate-400 cursor-pointer"
+              aria-label="Close episodes"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+          <div className="overflow-y-auto space-y-1 pr-1">
+            {episodes.map((ep) => {
+              const active = ep.id === activeEpisodeId;
+              return (
+                <button
+                  key={ep.id}
+                  type="button"
+                  onClick={() => {
+                    onSelectEpisode(ep);
+                    setOpenMenu('none');
+                  }}
+                  className={`w-full text-left px-3 py-2.5 rounded-lg font-semibold transition cursor-pointer flex items-center justify-between gap-2 ${
+                    active
+                      ? 'bg-[#F41E83] text-white'
+                      : 'text-slate-200 hover:bg-white/10'
+                  }`}
+                >
+                  <span className="truncate">
+                    S{ep.seasonNumber}·E{ep.episodeNumber} — {ep.title}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {openMenu === 'captions' && (
         <div className="absolute right-3 bottom-16 z-40 w-44 max-h-60 overflow-y-auto rounded-xl bg-[#12121A]/98 border border-white/15 shadow-2xl p-1.5 text-xs">
           <p className="px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
@@ -603,7 +656,7 @@ export const VodPlayer: React.FC<VodPlayerProps> = ({
               style={{ width: `${bufferedPct}%` }}
             />
             <div
-              className="absolute inset-y-0 left-0 bg-[#F41E83]"
+              className="absolute inset-y-0 left-0 neli-neon-gradient"
               style={{ width: `${progressPct}%` }}
             />
           </div>
@@ -679,6 +732,34 @@ export const VodPlayer: React.FC<VodPlayerProps> = ({
           </div>
 
           <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+            {hasNextEpisode && onNextEpisode && (
+              <button
+                type="button"
+                onClick={onNextEpisode}
+                className="px-2.5 py-1 rounded-md bg-white/10 hover:bg-[#F41E83] text-white text-[11px] font-bold inline-flex items-center gap-0.5 transition cursor-pointer whitespace-nowrap"
+                title="Next Episode"
+              >
+                <span>Next Ep</span>
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+            )}
+
+            {episodes.length > 1 && onSelectEpisode && (
+              <button
+                type="button"
+                onClick={() => setOpenMenu(openMenu === 'episodes' ? 'none' : 'episodes')}
+                aria-label="Episodes"
+                title="Episodes"
+                className={`p-1.5 rounded-lg transition cursor-pointer ${
+                  openMenu === 'episodes'
+                    ? 'bg-[#F41E83]/25 text-[#F41E83]'
+                    : 'hover:bg-white/15 text-slate-200'
+                }`}
+              >
+                <ListVideo className="w-4 h-4 sm:w-5 sm:h-5" />
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() => setOpenMenu(openMenu === 'captions' ? 'none' : 'captions')}

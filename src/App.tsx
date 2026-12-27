@@ -22,7 +22,9 @@ const ApiPortalPage = lazy(() => import('./pages/ApiPortalPage.tsx').then((m) =>
 const EmbedStudioPage = lazy(() => import('./pages/EmbedStudioPage.tsx').then((m) => ({ default: m.EmbedStudioPage })));
 const NeliAiCenterPage = lazy(() => import('./pages/NeliAiCenterPage.tsx').then((m) => ({ default: m.NeliAiCenterPage })));
 const VodCatalogPage = lazy(() => import('./pages/VodCatalogPage.tsx').then((m) => ({ default: m.VodCatalogPage })));
+const VodDetailsPage = lazy(() => import('./pages/VodDetailsPage.tsx').then((m) => ({ default: m.VodDetailsPage })));
 const VodWatchPage = lazy(() => import('./pages/VodWatchPage.tsx').then((m) => ({ default: m.VodWatchPage })));
+const ShortsFeedPage = lazy(() => import('./pages/ShortsFeedPage.tsx').then((m) => ({ default: m.ShortsFeedPage })));
 const EmbedPlayerView = lazy(() => import('./components/EmbedPlayerView.tsx').then((m) => ({ default: m.EmbedPlayerView })));
 const MobileApkLandingView = lazy(() => import('./components/MobileApkLandingView.tsx').then((m) => ({ default: m.MobileApkLandingView })));
 import { DownloadAppModal } from './components/DownloadAppModal.tsx';
@@ -34,7 +36,7 @@ import { CinematicSplash } from './components/CinematicSplash.tsx';
 import { OfflineIndicator } from './components/OfflineIndicator.tsx';
 import { AdsterraGlobalScripts } from './components/AdsterraAds.tsx';
 import { isChannelLocked } from './utils/channelAccess.ts';
-import type { VodItem } from './types/vod.ts';
+import type { VodEpisode, VodItem } from './types/vod.ts';
 import { isMidnightAgeVerified, setMidnightAgeVerified } from './lib/vodApi.ts';
 import { Home, Search, Download, User } from 'lucide-react';
 
@@ -46,6 +48,7 @@ type ActiveRouteTab =
   | 'shorts'
   | 'anime'
   | 'midnight'
+  | 'vod-details'
   | 'vod-watch'
   | 'search'
   | 'account'
@@ -102,8 +105,13 @@ function resolveCurrentRoute(): RouteResolution {
   if (lowerPath === '/anime' || lowerPath === '/animation') return { tab: 'anime', channel: null };
   if (lowerPath === '/midnight' || lowerPath === '/18+') return { tab: 'midnight', channel: null };
   if (lowerPath.startsWith('/vod/')) {
-    const rawId = decodeURIComponent(pathname.slice('/vod/'.length).replace(/\/+$/, ''));
-    if (rawId) return { tab: 'vod-watch', channel: null, vodId: rawId };
+    const rest = pathname.slice('/vod/'.length).replace(/\/+$/, '');
+    if (rest.toLowerCase().endsWith('/play')) {
+      const id = decodeURIComponent(rest.slice(0, -'/play'.length));
+      if (id) return { tab: 'vod-watch', channel: null, vodId: id };
+    }
+    const rawId = decodeURIComponent(rest);
+    if (rawId) return { tab: 'vod-details', channel: null, vodId: rawId };
   }
 
   // Static app & legal routes
@@ -166,6 +174,7 @@ function MainApp() {
   // VOD state (no auth, no paywall, no ads)
   const [selectedVodId, setSelectedVodId] = useState<string | null>(initialRoute.vodId || null);
   const [selectedVodItem, setSelectedVodItem] = useState<VodItem | null>(null);
+  const [selectedVodEpisode, setSelectedVodEpisode] = useState<VodEpisode | null>(null);
   const [vodReturnTab, setVodReturnTab] = useState<ActiveRouteTab>('movies');
   const [ageGateOpen, setAgeGateOpen] = useState<boolean>(
     () => initialRoute.tab === 'midnight' && !isMidnightAgeVerified()
@@ -366,17 +375,35 @@ function MainApp() {
     setVodReturnTab(safeReturn);
     setSelectedVodId(item.id);
     setSelectedVodItem(item);
-    setActiveTabState('vod-watch');
+    setSelectedVodEpisode(null);
+    setActiveTabState('vod-details');
     window.scrollTo({ top: 0, behavior: 'auto' });
     try {
       const targetUrl = `/vod/${encodeURIComponent(item.id)}`;
       if (window.location.pathname !== targetUrl) {
-        window.history.pushState({ tab: 'vod-watch', vodId: item.id, returnTab: safeReturn }, '', targetUrl);
+        window.history.pushState({ tab: 'vod-details', vodId: item.id, returnTab: safeReturn }, '', targetUrl);
       }
     } catch {}
   }, []);
 
-  const handleBackFromVod = useCallback(() => {
+  const handlePlayVodItem = useCallback((item: VodItem, episode?: VodEpisode, returnTab?: string) => {
+    if (returnTab) {
+      setVodReturnTab(returnTab as ActiveRouteTab);
+    }
+    setSelectedVodId(item.id);
+    setSelectedVodItem(item);
+    setSelectedVodEpisode(episode || item.episodes?.[0] || null);
+    setActiveTabState('vod-watch');
+    window.scrollTo({ top: 0, behavior: 'auto' });
+    try {
+      const targetUrl = `/vod/${encodeURIComponent(item.id)}/play`;
+      if (window.location.pathname !== targetUrl) {
+        window.history.pushState({ tab: 'vod-watch', vodId: item.id }, '', targetUrl);
+      }
+    } catch {}
+  }, []);
+
+  const handleBackFromVodDetails = useCallback(() => {
     setActiveTabState(vodReturnTab);
     try {
       const targetUrl = vodReturnTab === 'home' ? '/' : `/${vodReturnTab}`;
@@ -385,6 +412,17 @@ function MainApp() {
       }
     } catch {}
   }, [vodReturnTab]);
+
+  const handleBackFromVodWatch = useCallback(() => {
+    setActiveTabState('vod-details');
+    window.scrollTo({ top: 0, behavior: 'auto' });
+    try {
+      const targetUrl = selectedVodId ? `/vod/${encodeURIComponent(selectedVodId)}` : `/${vodReturnTab}`;
+      if (window.location.pathname !== targetUrl) {
+        window.history.pushState({ tab: 'vod-details', vodId: selectedVodId }, '', targetUrl);
+      }
+    } catch {}
+  }, [selectedVodId, vodReturnTab]);
 
   const handleSelectChannel = useCallback((channel: Channel) => {
     if (isChannelLocked(channel, hasActiveSubscription)) {
@@ -429,16 +467,16 @@ function MainApp() {
   useEffect(() => {
     if (activeTab === 'watch' && selectedChannel) return;
     if (activeTab === 'download') {
-      document.title = 'Pakua NeliTv App & APK (Official Download) — APKPure nelitv.apk.com | NeliTv';
+      document.title = 'Get NeliTv App & APK — Official Android Download | NeliTv';
       const metaDesc = document.querySelector('meta[name="description"]');
       if (metaDesc) {
         metaDesc.setAttribute(
           'content',
-          'Pakua NeliTv App / NeliTv APK toleo jipya kwa Android na Smart TV bure bila matangazo. Inapatikana moja kwa moja hapa au kupitia APKPure (nelitv.apk.com).'
+          'Download the latest NeliTv Android App & APK for phones and Smart TVs directly from GitHub Releases.'
         );
       }
     } else if (activeTab === 'home') {
-      document.title = 'NeliTv — Tazama Live TV, Azam Sports, Ligi Kuu & Sinema Bure';
+      document.title = 'NeliTv — Movies, Series, Anime, Short Dramas & Live TV';
     } else if (activeTab === 'movies') {
       document.title = 'Movies | NeliTv Streaming';
     } else if (activeTab === 'series') {
@@ -454,15 +492,15 @@ function MainApp() {
     } else if (activeTab === 'search') {
       document.title = 'Global Search & Live TV | NeliTv';
     } else if (activeTab === 'about') {
-      document.title = 'Kuhusu NeliTv | About Us';
+      document.title = 'About Us | NeliTv';
     } else if (activeTab === 'dmca') {
-      document.title = 'Sera ya DMCA & Hakimiliki | NeliTv';
+      document.title = 'DMCA & Copyright Policy | NeliTv';
     } else if (activeTab === 'terms') {
-      document.title = 'Masharti ya Huduma | NeliTv';
+      document.title = 'Terms of Service | NeliTv';
     } else if (activeTab === 'contact') {
-      document.title = 'Wasiliana Nasi | NeliTv';
+      document.title = 'Contact Us | NeliTv';
     } else if (activeTab === 'account') {
-      document.title = 'Akaunti Yangu | NeliTv';
+      document.title = 'My Account | NeliTv';
     } else if (activeTab === 'server') {
       document.title = 'NeliTv Server — Live Token & App Sync | NeliTv';
     } else if (activeTab === 'stream-generator') {
@@ -502,7 +540,7 @@ function MainApp() {
   }
 
   return (
-    <div className="min-h-screen bg-[#0b0e14] text-slate-100 selection:bg-[#1ce783] selection:text-[#04120b] flex flex-col">
+    <div className="min-h-screen bg-[#0A0A0F] text-slate-100 selection:bg-[#F41E83] selection:text-white flex flex-col">
       <AdsterraGlobalScripts
         enabled={!isAdFree && (activeTab === 'home' || activeTab === 'watch')}
       />
@@ -519,7 +557,7 @@ function MainApp() {
         <Suspense
           fallback={
             <div className="min-h-[60vh] flex items-center justify-center">
-              <div className="w-7 h-7 rounded-full border-2 border-white/15 border-t-[#1ce783] animate-spin" />
+              <div className="w-7 h-7 rounded-full border-2 border-white/15 border-t-[#F41E83] animate-spin" />
             </div>
           }
         >
@@ -543,30 +581,59 @@ function MainApp() {
         )}
 
         {activeTab === 'movies' && (
-          <VodCatalogPage contentType="movie" onSelectItem={handleSelectVodItem} />
+          <VodCatalogPage
+            contentType="movie"
+            onSelectItem={handleSelectVodItem}
+            onPlayItem={(item, tab) => handlePlayVodItem(item, item.episodes?.[0], tab)}
+          />
         )}
 
         {activeTab === 'series' && (
-          <VodCatalogPage contentType="series" onSelectItem={handleSelectVodItem} />
+          <VodCatalogPage
+            contentType="series"
+            onSelectItem={handleSelectVodItem}
+            onPlayItem={(item, tab) => handlePlayVodItem(item, item.episodes?.[0], tab)}
+          />
         )}
 
         {activeTab === 'shorts' && (
-          <VodCatalogPage contentType="short_drama" onSelectItem={handleSelectVodItem} />
+          <ShortsFeedPage
+            onOpenDetails={(item) => handleSelectVodItem(item, 'shorts')}
+          />
         )}
 
         {activeTab === 'anime' && (
-          <VodCatalogPage contentType="anime" onSelectItem={handleSelectVodItem} />
+          <VodCatalogPage
+            contentType="anime"
+            onSelectItem={handleSelectVodItem}
+            onPlayItem={(item, tab) => handlePlayVodItem(item, item.episodes?.[0], tab)}
+          />
         )}
 
         {activeTab === 'midnight' && isMidnightAgeVerified() && (
-          <VodCatalogPage contentType="midnight" onSelectItem={handleSelectVodItem} />
+          <VodCatalogPage
+            contentType="midnight"
+            onSelectItem={handleSelectVodItem}
+            onPlayItem={(item, tab) => handlePlayVodItem(item, item.episodes?.[0], tab)}
+          />
+        )}
+
+        {activeTab === 'vod-details' && selectedVodId && (
+          <VodDetailsPage
+            itemId={selectedVodId}
+            initialItem={selectedVodItem}
+            onBack={handleBackFromVodDetails}
+            onPlay={(item, ep) => handlePlayVodItem(item, ep)}
+            onSelectRelated={(next) => handleSelectVodItem(next, vodReturnTab)}
+          />
         )}
 
         {activeTab === 'vod-watch' && selectedVodId && (
           <VodWatchPage
             itemId={selectedVodId}
             initialItem={selectedVodItem}
-            onBack={handleBackFromVod}
+            initialEpisode={selectedVodEpisode}
+            onBack={handleBackFromVodWatch}
             onSelectRelated={(next) => handleSelectVodItem(next, vodReturnTab)}
           />
         )}
@@ -642,12 +709,12 @@ function MainApp() {
       </main>
 
       {/* Clean Footer Navigation for Legal, Privacy & Tools */}
-      {activeTab !== 'watch' && activeTab !== 'vod-watch' && activeTab !== 'api' && activeTab !== 'server' && activeTab !== 'stream-generator' && activeTab !== 'embed' && activeTab !== 'neli-ai' && (
-        <footer className="border-t border-white/[0.08] bg-[#090c11] text-slate-400 pb-24 md:pb-8 pt-7 px-4 sm:px-8">
+      {activeTab !== 'watch' && activeTab !== 'vod-watch' && activeTab !== 'shorts' && activeTab !== 'api' && activeTab !== 'server' && activeTab !== 'stream-generator' && activeTab !== 'embed' && activeTab !== 'neli-ai' && (
+        <footer className="border-t border-white/[0.08] bg-[#08080D] text-slate-400 pb-24 md:pb-8 pt-7 px-4 sm:px-8">
           <div className="max-w-[1680px] mx-auto flex flex-col sm:flex-row items-center justify-between gap-4 text-xs">
             <div className="text-center sm:text-left">
               <span className="font-bold text-white text-sm mr-1.5">
-                Neli<span className="text-[#1ce783]">Tv</span>
+                Neli<span className="neli-neon-text">Tv</span>
               </span> · Live TV, Sports &amp; Cinema · Tanzania
             </div>
 
@@ -656,19 +723,19 @@ function MainApp() {
                 onClick={() => navigateToTab('about')}
                 className="hover:text-white transition cursor-pointer"
               >
-                Kuhusu Sisi
+                About Us
               </button>
               <button
                 onClick={() => setPrivacyModalOpen(true)}
                 className="hover:text-white transition cursor-pointer"
               >
-                Sera ya Faragha
+                Privacy Policy
               </button>
               <button
                 onClick={() => navigateToTab('terms')}
                 className="hover:text-white transition cursor-pointer"
               >
-                Masharti
+                Terms
               </button>
               <button
                 onClick={() => navigateToTab('dmca')}
@@ -680,7 +747,7 @@ function MainApp() {
                 onClick={() => navigateToTab('contact')}
                 className="hover:text-white transition cursor-pointer"
               >
-                Mawasiliano
+                Contact
               </button>
             </nav>
           </div>
@@ -690,7 +757,7 @@ function MainApp() {
       {/* Mobile Bottom Navigation Bar */}
       <nav
         aria-label="Mobile Navigation"
-        className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-[#0b0e14]/95 backdrop-blur-md border-t border-white/[0.08] px-2 py-1.5 flex items-center justify-around"
+        className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-[#0A0A0F]/95 backdrop-blur-md border-t border-white/[0.08] px-2 py-1.5 flex items-center justify-around"
       >
         <button
           onClick={() => navigateToTab('home')}
@@ -699,7 +766,7 @@ function MainApp() {
           }`}
         >
           <Home className="w-5 h-5" />
-          <span>Nyumbani</span>
+          <span>Home</span>
         </button>
 
         <button
@@ -709,15 +776,15 @@ function MainApp() {
           }`}
         >
           <Search className="w-5 h-5" />
-          <span>Vituo</span>
+          <span>Search</span>
         </button>
 
         <button
           onClick={() => setDownloadModalOpen(true)}
-          className="flex flex-col items-center gap-0.5 px-3 py-1 rounded-lg text-[10px] font-semibold text-[#1ce783] transition cursor-pointer"
+          className="flex flex-col items-center gap-0.5 px-3 py-1 rounded-lg text-[10px] font-semibold text-[#F41E83] transition cursor-pointer"
         >
           <Download className="w-5 h-5" />
-          <span>Pakua APK</span>
+          <span>Get App</span>
         </button>
 
         <button
@@ -727,7 +794,7 @@ function MainApp() {
           }`}
         >
           <User className="w-5 h-5" />
-          <span>Akaunti</span>
+          <span>Account</span>
         </button>
       </nav>
 
