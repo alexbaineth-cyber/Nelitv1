@@ -634,7 +634,7 @@ function MainApp() {
             initialItem={selectedVodItem}
             initialEpisode={selectedVodEpisode}
             onBack={handleBackFromVodWatch}
-            onSelectRelated={(next) => handleSelectVodItem(next, vodReturnTab)}
+            onSelectRelated={(next) => handlePlayVodItem(next, next.episodes?.[0], vodReturnTab)}
           />
         )}
 

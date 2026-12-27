@@ -588,7 +588,7 @@ export const VodCatalogPage: React.FC<VodCatalogPageProps> = ({
                   items={rails.recommended}
                   portrait={meta.portrait}
                   onSeeAll={() => jumpToFilteredGrid('All')}
-                  onSelect={openDetails}
+                  onSelect={openPlayer}
                 />
                 <RailSection
                   title="Most Watched"
@@ -596,21 +596,21 @@ export const VodCatalogPage: React.FC<VodCatalogPageProps> = ({
                   portrait={meta.portrait}
                   ranked
                   onSeeAll={() => jumpToFilteredGrid('All')}
-                  onSelect={openDetails}
+                  onSelect={openPlayer}
                 />
                 <RailSection
                   title="Recently Added · What's New"
                   items={rails.recentlyAdded}
                   portrait={meta.portrait}
                   onSeeAll={() => jumpToFilteredGrid('All')}
-                  onSelect={openDetails}
+                  onSelect={openPlayer}
                 />
                 <RailSection
                   title="Top of the Week"
                   items={rails.topOfWeek}
                   portrait={meta.portrait}
                   onSeeAll={() => jumpToFilteredGrid('All')}
-                  onSelect={openDetails}
+                  onSelect={openPlayer}
                 />
                 {rails.genreRows.map((row) => (
                   <RailSection
@@ -619,7 +619,7 @@ export const VodCatalogPage: React.FC<VodCatalogPageProps> = ({
                     items={row.items}
                     portrait={meta.portrait}
                     onSeeAll={() => jumpToFilteredGrid(row.genre)}
-                    onSelect={openDetails}
+                    onSelect={openPlayer}
                   />
                 ))}
               </>
@@ -792,8 +792,8 @@ export const VodCatalogPage: React.FC<VodCatalogPageProps> = ({
                     <button
                       key={item.id}
                       type="button"
-                      onClick={() => openDetails(item)}
-                      className="group text-left rounded-xl overflow-hidden bg-[#12121A] border border-white/[0.06] hover:border-[#F41E83]/50 transition cursor-pointer flex flex-col"
+                      onClick={() => openPlayer(item)}
+                      className="cv-auto group text-left rounded-xl overflow-hidden bg-[#12121A] border border-white/[0.06] hover:border-[#F41E83]/50 transition cursor-pointer flex flex-col"
                     >
                       <div
                         className={`relative w-full overflow-hidden bg-[#181824] ${

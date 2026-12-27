@@ -121,6 +121,52 @@
   border-color: rgba(244, 30, 131, 0.38);
 }
 
+/* YouTube-style player bezel & seek ripple animations (GPU-composited) */
+@keyframes ytBezelPop {
+  0% {
+    opacity: 0.95;
+    transform: scale(0.85);
+  }
+  45% {
+    opacity: 1;
+    transform: scale(1.06);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.32);
+  }
+}
+
+.animate-yt-bezel {
+  animation: ytBezelPop 520ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+
+@keyframes ytSeekFlash {
+  0% {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+  20% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.08);
+  }
+}
+
+.animate-yt-seek {
+  animation: ytSeekFlash 650ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+
+.cv-auto {
+  content-visibility: auto;
+  contain-intrinsic-size: 1px 120px;
+}
+
 /* Native 4:1 container styling — preserves Adsterra 4-column layout on dark surface */
 #container-1f34e1dd1781212d8cccc0d2af939c1f {
   width: 100%;
