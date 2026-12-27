@@ -83,6 +83,7 @@ export const VodCatalogPage: React.FC<VodCatalogPageProps> = ({
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [total, setTotal] = useState(0);
+  const [serverTotal, setServerTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -111,6 +112,9 @@ export const VodCatalogPage: React.FC<VodCatalogPageProps> = ({
         setPage(res.page);
         setTotalPages(res.totalPages);
         setTotal(res.total);
+        if (res.workerMeta?.totalServerItems) {
+          setServerTotal(res.workerMeta.totalServerItems);
+        }
       } catch (err: any) {
         if (err?.name === 'AbortError') return;
         setError('Unable to load the catalog right now. Please try again.');
@@ -233,22 +237,30 @@ export const VodCatalogPage: React.FC<VodCatalogPageProps> = ({
           </div>
         )}
 
-        {/* Genre Filter Row */}
-        <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
-          {genres.map((genre) => (
-            <button
-              key={genre}
-              type="button"
-              onClick={() => handleGenreChange(genre)}
-              className={`px-3.5 py-2 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition cursor-pointer ${
-                selectedGenre === genre
-                  ? 'bg-[#F41E83] text-white'
-                  : 'bg-[#12121A] text-slate-300 hover:bg-white/[0.08] hover:text-white border border-white/[0.06]'
-              }`}
-            >
-              {genre}
-            </button>
-          ))}
+        {/* Genre Filter Row + Clean Count */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
+            {genres.map((genre) => (
+              <button
+                key={genre}
+                type="button"
+                onClick={() => handleGenreChange(genre)}
+                className={`px-3.5 py-2 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition cursor-pointer ${
+                  selectedGenre === genre
+                    ? 'bg-[#F41E83] text-white'
+                    : 'bg-[#12121A] text-slate-300 hover:bg-white/[0.08] hover:text-white border border-white/[0.06]'
+                }`}
+              >
+                {genre}
+              </button>
+            ))}
+          </div>
+          {total > 0 && (
+            <div className="text-[11px] text-slate-400 whitespace-nowrap shrink-0 tabular-nums">
+              {total.toLocaleString()} titles
+              {serverTotal > 0 ? ` · ${serverTotal.toLocaleString()} searchable` : ''}
+            </div>
+          )}
         </div>
 
         {/* Loading Skeleton Grid */}

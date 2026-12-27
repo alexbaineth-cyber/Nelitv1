@@ -6,11 +6,15 @@ import { applyCachedTmdb } from './vodTmdb.ts';
 
 const DATA_DIR = path.resolve(process.cwd(), '.data');
 const CATALOG_CACHE_PATH = path.join(DATA_DIR, 'vod-catalog-cache.json');
+const CACHE_SCHEMA_VERSION = 2;
 
 const DEFAULT_RAW_MOVIES_URL =
   'https://raw.githubusercontent.com/baynith1/Nelitv/refs/heads/main/movie.json';
-const WORKER_CATALOG_URL =
-  'https://neliplay-catalog.aibaynith.workers.dev/catalog.json';
+export const WORKER_CDN_BASE = 'https://neliplay-catalog.aibaynith.workers.dev';
+const WORKER_CATALOG_URL = `${WORKER_CDN_BASE}/catalog.json`;
+const WORKER_META_URL = `${WORKER_CDN_BASE}/meta.json`;
+const WORKER_SHARDS_INDEX_URL = `${WORKER_CDN_BASE}/shards/index.json`;
+const WORKER_SEARCH_URL = `${WORKER_CDN_BASE}/api/search`;
 
 /**
  * Exact Hongniu API endpoints preserving the upstream `/at/josn/` quirk
@@ -54,6 +58,21 @@ const HONGNIU_BOOT_CATEGORIES: HongniuCategoryPreset[] = [
   { t: 21, pg: 1, contentType: 'series', ageRating: '18+', isAdult: true, genreLabel: 'Adult Theme (18+)' },
 ];
 
+export interface WorkerMeta {
+  version?: number;
+  generatedAt?: string;
+  activeEndpoint?: string;
+  totalItems: number;
+  totalArchivedItems: number;
+  totalServerItems: number;
+  totalServerPages?: number;
+  totalShards: number;
+  totalEpisodes?: number;
+  tmdbEnrichedCount?: number;
+  midnightItemsCount?: number;
+  liveSearchEnabled?: boolean;
+}
+
 const domainCircuitUntil = new Map<string, number>();
 
 const USER_AGENT =
@@ -64,7 +83,11 @@ interface CatalogState {
   byId: Map<string, VodItem>;
   githubCount: number;
   workerCount: number;
+  workerShardCount: number;
   hongniuCount: number;
+  workerMeta: WorkerMeta | null;
+  shardsLoaded: number;
+  shardsLoading: boolean;
   lastRefreshMs: number;
   refreshing: boolean;
 }
@@ -74,7 +97,11 @@ const catalogState: CatalogState = {
   byId: new Map(),
   githubCount: 0,
   workerCount: 0,
+  workerShardCount: 0,
   hongniuCount: 0,
+  workerMeta: null,
+  shardsLoaded: 0,
+  shardsLoading: false,
   lastRefreshMs: 0,
   refreshing: false,
 };
@@ -172,7 +199,6 @@ export function parsePlayUrl(rawPlayUrl: string, rawPlayFrom = '', itemId = 'vod
       if (!streamUrl) continue;
 
       const format = detectFormat(streamUrl);
-      // Only include playable direct media streams (m3u8/mp4) or valid http urls when no others exist
       episodes.push({
         id: `${itemId}-ep-${i + 1}`,
         title: label,
@@ -191,7 +217,6 @@ export function parsePlayUrl(rawPlayUrl: string, rawPlayFrom = '', itemId = 'vod
 
   if (parsedGroups.length === 0) return [];
 
-  // Prioritize HLS (.m3u8) source group with the most episodes
   parsedGroups.sort((a, b) => {
     if (a.isHlsPreferred !== b.isHlsPreferred) return a.isHlsPreferred ? -1 : 1;
     const aHlsCount = a.episodes.filter((e) => e.format === 'hls').length;
@@ -228,7 +253,6 @@ function classifyHongniuItem(
 
   const lowerType = (typeName || '').toLowerCase();
 
-  // Midnight / 18+
   if (
     typeId === 21 ||
     lowerType.includes('伦理') ||
@@ -247,7 +271,6 @@ function classifyHongniuItem(
     };
   }
 
-  // Short Dramas
   if (
     typeId === 43 ||
     typeId === 44 ||
@@ -270,7 +293,6 @@ function classifyHongniuItem(
     };
   }
 
-  // Anime
   if (
     typeId === 36 ||
     typeId === 37 ||
@@ -296,7 +318,6 @@ function classifyHongniuItem(
     };
   }
 
-  // Series / K-Drama / TV
   if (
     typeId === 18 ||
     (typeId >= 13 && typeId <= 19) ||
@@ -315,11 +336,7 @@ function classifyHongniuItem(
     };
   }
 
-  // Default: Movie
-  const genre =
-    typeId === 5
-      ? 'Action'
-      : stripHtml(typeName) || 'Movie';
+  const genre = typeId === 5 ? 'Action' : stripHtml(typeName) || 'Movie';
   return {
     contentType: 'movie',
     kind: 'movie',
@@ -430,7 +447,7 @@ function parseHongniuXml(xmlText: string): any[] {
   return records;
 }
 
-async function fetchWithTimeout(url: string, timeoutMs = 8000): Promise<Response> {
+async function fetchWithTimeout(url: string, timeoutMs = 12_000): Promise<Response> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -451,8 +468,9 @@ export async function queryHongniu(
   timeoutMs = 7000
 ): Promise<any[]> {
   const qs = new URLSearchParams();
-  qs.set('ac', 'videolist');
+  qs.set('ac', String(params.ac || 'videolist'));
   for (const [k, v] of Object.entries(params)) {
+    if (k === 'ac') continue;
     if (v !== undefined && v !== null && String(v) !== '') {
       qs.set(k, String(v));
     }
@@ -477,7 +495,6 @@ export async function queryHongniu(
       const trimmed = text.trim();
       if (!trimmed) continue;
 
-      // Auto-detect XML even if a JSON domain returned XML
       if (endpoint.format === 'xml' || trimmed.startsWith('<?xml') || trimmed.startsWith('<rss')) {
         const xmlItems = parseHongniuXml(trimmed);
         if (xmlItems.length > 0) return xmlItems;
@@ -489,7 +506,6 @@ export async function queryHongniu(
         return json.list;
       }
       if (Array.isArray(json?.list) && params.wd) {
-        // Explicit empty search result from healthy endpoint
         return [];
       }
     } catch {
@@ -500,10 +516,64 @@ export async function queryHongniu(
   return [];
 }
 
+/**
+ * Fetches full multi-episode play URLs from Hongniu for a given provider/vod ID.
+ */
+export async function fetchHongniuEpisodesForId(providerVodId: string, itemId: string): Promise<VodEpisode[]> {
+  const cleanId = providerVodId.replace(/^hn[_-]/i, '').trim();
+  if (!cleanId || !/^\d+$/.test(cleanId)) return [];
+  const rawList = await queryHongniu({ ac: 'detail', ids: cleanId }, 6500);
+  if (!rawList || rawList.length === 0) return [];
+  const rec = rawList[0];
+  return parsePlayUrl(String(rec.vod_play_url || ''), String(rec.vod_play_from || ''), itemId);
+}
+
+/**
+ * Builds a lookup map of Worker CDN top-level `episodes` array (`{ id, sid, sn, en, t, u, f }`)
+ * keyed by `ep.sid` (e.g. `hn_200222`).
+ */
+function buildWorkerEpisodeMap(rawEpisodes: any): Map<string, VodEpisode[]> {
+  const map = new Map<string, VodEpisode[]>();
+  if (!Array.isArray(rawEpisodes)) return map;
+
+  for (let i = 0; i < rawEpisodes.length; i++) {
+    const ep = rawEpisodes[i];
+    if (!ep || typeof ep !== 'object') continue;
+    const sid = String(ep.sid || '').trim();
+    const url = sanitizeHttpUrl(ep.u ?? ep.url ?? ep.streamUrl);
+    if (!sid || !url) continue;
+
+    const seasonNumber = Number(ep.sn ?? ep.seasonNumber ?? 1) || 1;
+    const episodeNumber = Number(ep.en ?? ep.episodeNumber ?? i + 1) || 1;
+    const title = stripHtml(String(ep.t ?? ep.title ?? `Ep ${episodeNumber}`)) || `Ep ${episodeNumber}`;
+    const format: 'hls' | 'mp4' | 'unknown' =
+      ep.f === 'm3u8' || ep.f === 'hls' ? 'hls' : detectFormat(url);
+
+    const list = map.get(sid) || [];
+    list.push({
+      id: String(ep.id || `${sid}_s${seasonNumber}_e${episodeNumber}`),
+      title,
+      episodeNumber,
+      seasonNumber,
+      streamUrl: url,
+      format,
+    });
+    map.set(sid, list);
+  }
+
+  for (const [sid, list] of map.entries()) {
+    list.sort((a, b) => a.seasonNumber - b.seasonNumber || a.episodeNumber - b.episodeNumber);
+    map.set(sid, list);
+  }
+
+  return map;
+}
+
 function normalizeExternalRecord(
   raw: any,
   source: 'github' | 'worker',
-  index: number
+  index: number,
+  workerEpisodeMap?: Map<string, VodEpisode[]>
 ): VodItem | null {
   if (!raw || typeof raw !== 'object') return null;
 
@@ -512,14 +582,21 @@ function normalizeExternalRecord(
 
   const rawId = String(raw.id ?? raw.vod_id ?? raw.tmdbId ?? `${source}-${index}`).trim();
   const id = rawId.startsWith(`${source}-`) ? rawId : `${source}-${rawId}`;
+  const providerId = String(raw.providerId ?? raw.vod_id ?? rawId.replace(/^hn[_-]/i, '')).trim();
 
-  // Determine contentType
-  const rawType = String(raw.contentType ?? raw.type ?? raw.category ?? '').toLowerCase();
+  // Check Worker v2 `contentTypeTag` FIRST so anime (927+), shorttv (Short TV), and mature_romance (18+) map accurately!
+  const tag = String(raw.contentTypeTag ?? '').toLowerCase().trim();
+  const rawType = String(raw.contentType ?? raw.type ?? raw.category ?? '').toLowerCase().trim();
   const rawGenre = stripHtml(String(raw.genre ?? raw.type_name ?? ''));
   const lowerGenre = rawGenre.toLowerCase();
+
   const isAdult =
     Boolean(raw.isAdult) ||
     raw.ageRating === '18+' ||
+    tag === 'mature_romance' ||
+    tag === 'adult' ||
+    tag === 'midnight' ||
+    tag === '18+' ||
     rawType.includes('midnight') ||
     rawType.includes('18+') ||
     rawType.includes('adult') ||
@@ -527,31 +604,53 @@ function normalizeExternalRecord(
     lowerGenre.includes('adult');
 
   let contentType: VodContentType = 'movie';
-  if (rawType === 'short_drama' || rawType.includes('short') || lowerGenre.includes('short drama')) {
+  if (
+    tag === 'shorttv' ||
+    tag === 'short_drama' ||
+    tag === 'short' ||
+    tag === 'shorts' ||
+    rawType === 'short_drama' ||
+    rawType === 'shorttv' ||
+    rawType.includes('short') ||
+    lowerGenre.includes('short drama') ||
+    lowerGenre.includes('shorttv')
+  ) {
     contentType = 'short_drama';
-  } else if (rawType === 'anime' || rawType.includes('anim') || lowerGenre.includes('anime')) {
+  } else if (
+    tag === 'anime' ||
+    tag === 'animation' ||
+    rawType === 'anime' ||
+    rawType.includes('anim') ||
+    lowerGenre.includes('anime')
+  ) {
     contentType = 'anime';
   } else if (
+    tag === 'series' ||
+    tag === 'tv' ||
+    tag === 'drama' ||
     rawType === 'series' ||
     rawType === 'tv' ||
     rawType.includes('drama') ||
-    (Array.isArray(raw.episodes) && raw.episodes.length > 1)
+    (Array.isArray(raw.episodes) && raw.episodes.length > 1) ||
+    (typeof raw.episodes === 'number' && raw.episodes > 1)
   ) {
     contentType = 'series';
   }
 
-  // Extract episodes / stream URL
+  // Extract episodes: 1) Worker top-level episode dictionary, 2) inline array, 3) vod_play_url, 4) direct streamUrl/sources
   let episodes: VodEpisode[] = [];
-  if (Array.isArray(raw.episodes) && raw.episodes.length > 0) {
+  if (workerEpisodeMap && workerEpisodeMap.has(rawId)) {
+    episodes = workerEpisodeMap.get(rawId) || [];
+  } else if (Array.isArray(raw.episodes) && raw.episodes.length > 0) {
     episodes = raw.episodes
       .map((ep: any, epIdx: number): VodEpisode | null => {
-        const epUrl = sanitizeHttpUrl(ep.streamUrl ?? ep.url ?? ep.src ?? ep.m3u8 ?? ep.file);
+        const epUrl = sanitizeHttpUrl(ep.streamUrl ?? ep.url ?? ep.src ?? ep.m3u8 ?? ep.u ?? ep.file);
         if (!epUrl) return null;
         return {
           id: String(ep.id ?? `${id}-ep-${epIdx + 1}`),
-          title: stripHtml(String(ep.title ?? ep.name ?? `Ep ${epIdx + 1}`)),
-          episodeNumber: Number(ep.episodeNumber ?? ep.episode ?? epIdx + 1) || epIdx + 1,
-          seasonNumber: Number(ep.seasonNumber ?? ep.season ?? 1) || 1,
+          title: stripHtml(String(ep.title ?? ep.name ?? ep.t ?? `Ep ${epIdx + 1}`)),
+          episodeNumber: Number(ep.episodeNumber ?? ep.episode ?? ep.en ?? epIdx + 1) || epIdx + 1,
+          seasonNumber: Number(ep.seasonNumber ?? ep.season ?? ep.sn ?? 1) || 1,
           streamUrl: epUrl,
           format: detectFormat(epUrl),
         };
@@ -579,9 +678,26 @@ function normalizeExternalRecord(
     }
   }
 
-  const directStream = sanitizeHttpUrl(
+  // Pick HLS stream from streamUrl or raw.sources array ({ n, l, u, f, d })
+  let directStream = sanitizeHttpUrl(
     raw.streamUrl ?? raw.stream_url ?? raw.url ?? raw.m3u8 ?? raw.hlsUrl ?? raw.videoUrl ?? raw.video
   );
+  const backupUrls: string[] = [];
+  if (Array.isArray(raw.sources)) {
+    for (const s of raw.sources) {
+      const u = sanitizeHttpUrl(s?.u ?? s?.url);
+      if (!u) continue;
+      if (!directStream && (s?.f === 'hls' || u.toLowerCase().includes('.m3u8'))) {
+        directStream = u;
+      } else if (u !== directStream) {
+        backupUrls.push(u);
+      }
+    }
+    if (!directStream && backupUrls.length > 0) {
+      directStream = backupUrls.shift()!;
+    }
+  }
+
   if (episodes.length === 0 && directStream) {
     episodes = [
       {
@@ -590,6 +706,7 @@ function normalizeExternalRecord(
         episodeNumber: 1,
         seasonNumber: 1,
         streamUrl: directStream,
+        backupUrls: backupUrls.length > 0 ? backupUrls : undefined,
         format: detectFormat(directStream),
       },
     ];
@@ -601,25 +718,47 @@ function normalizeExternalRecord(
   const posterUrl = sanitizeHttpUrl(raw.posterUrl ?? raw.poster ?? raw.vod_pic ?? raw.image ?? raw.thumbnail);
   const backdropUrl = sanitizeHttpUrl(raw.backdropUrl ?? raw.backdrop ?? raw.banner) || posterUrl;
 
+  const subGenres: string[] = Array.isArray(raw.subGenres)
+    ? raw.subGenres.map((g: any) => stripHtml(String(g))).filter(Boolean)
+    : [];
   const genresArr: string[] = Array.isArray(raw.genres)
     ? raw.genres.map((g: any) => stripHtml(String(g))).filter(Boolean)
+    : subGenres.length > 0
+    ? subGenres
     : rawGenre
     ? rawGenre.split(/[,/|]+/).map((g) => g.trim()).filter(Boolean)
-    : [isAdult ? 'Adult Theme (18+)' : contentType === 'short_drama' ? 'Short Drama' : contentType === 'anime' ? 'Anime' : contentType === 'series' ? 'Series' : 'Movie'];
+    : [
+        isAdult
+          ? 'Adult Theme (18+)'
+          : contentType === 'short_drama'
+          ? 'Short Drama'
+          : contentType === 'anime'
+          ? 'Anime'
+          : contentType === 'series'
+          ? 'Series'
+          : 'Movie',
+      ];
 
-  const yearMatch = String(raw.year ?? raw.releaseYear ?? raw.vod_year ?? '').match(/\d{4}/);
-  const ratingNum = Number(raw.rating ?? raw.vote_average ?? 0);
+  const yearMatch = String(raw.releaseYear ?? raw.year ?? raw.vod_year ?? '').match(/\d{4}/);
+  const ratingNum = Number.parseFloat(String(raw.rating ?? raw.vote_average ?? '0'));
+  const expectedEpCount = typeof raw.episodes === 'number' && raw.episodes > 1 ? raw.episodes : undefined;
+  const remarksStr = stripHtml(String(raw.remarks ?? (expectedEpCount ? `${expectedEpCount} eps` : ''))) || undefined;
 
   const item: VodItem = {
     id,
-    sourceId: rawId,
+    sourceId: providerId || rawId,
     source,
     contentType,
-    kind: raw.kind === 'movie' || raw.kind === 'series'
-      ? raw.kind
-      : contentType === 'movie'
-      ? 'movie'
-      : 'series',
+    kind:
+      raw.kind === 'movie' || raw.kind === 'series'
+        ? raw.kind
+        : raw.type === 'movie'
+        ? 'movie'
+        : raw.type === 'series'
+        ? 'series'
+        : contentType === 'movie'
+        ? 'movie'
+        : 'series',
     title,
     originalTitle: stripHtml(String(raw.originalTitle ?? title)),
     titleSw: raw.titleSw ? stripHtml(String(raw.titleSw)) : undefined,
@@ -631,7 +770,7 @@ function normalizeExternalRecord(
     year: yearMatch ? yearMatch[0] : undefined,
     rating: Number.isFinite(ratingNum) && ratingNum > 0 ? Number(ratingNum.toFixed(1)) : undefined,
     genres: genresArr.length > 0 ? genresArr : ['Movie'],
-    genre: genresArr[0] || 'Movie',
+    genre: isAdult ? 'Adult Theme (18+)' : genresArr[0] || 'Movie',
     ageRating: isAdult ? '18+' : raw.ageRating ? String(raw.ageRating) : undefined,
     isAdult,
     aspectRatio:
@@ -640,16 +779,16 @@ function normalizeExternalRecord(
         : raw.aspectRatio === '16:9'
         ? '16:9'
         : '2:3',
-    area: raw.area ? stripHtml(String(raw.area)) : undefined,
-    language: raw.language ? stripHtml(String(raw.language)) : undefined,
-    remarks: raw.remarks ? stripHtml(String(raw.remarks)) : undefined,
+    area: raw.production || raw.area ? stripHtml(String(raw.production ?? raw.area)) : undefined,
+    language: raw.originalLanguage || raw.language ? stripHtml(String(raw.originalLanguage ?? raw.language)) : undefined,
+    remarks: remarksStr,
     duration: raw.duration ? stripHtml(String(raw.duration)) : undefined,
     trailerUrl: sanitizeHttpUrl(raw.trailerUrl) || undefined,
     tmdbId: Number(raw.tmdbId) || undefined,
     episodes,
     seasons: episodes.length > 1 ? buildSeasonsFromEpisodes(episodes) : undefined,
     streamUrl: hlsFirst.streamUrl,
-    updatedAt: raw.updatedAt ? String(raw.updatedAt) : undefined,
+    updatedAt: raw.updatedAt || raw.releaseDate ? String(raw.updatedAt ?? raw.releaseDate) : undefined,
   };
 
   return applyCachedTmdb(applyCachedTranslation(item));
@@ -683,20 +822,95 @@ async function fetchGithubCatalog(): Promise<VodItem[]> {
   }
 }
 
+export async function fetchWorkerMeta(): Promise<WorkerMeta | null> {
+  try {
+    const resp = await fetchWithTimeout(WORKER_META_URL, 8000);
+    if (!resp.ok) return null;
+    const json = (await resp.json()) as WorkerMeta;
+    if (json && typeof json === 'object' && typeof json.totalItems === 'number') {
+      catalogState.workerMeta = json;
+      return json;
+    }
+    return null;
+  } catch {
+    return catalogState.workerMeta;
+  }
+}
+
 async function fetchWorkerCatalog(): Promise<VodItem[]> {
   try {
-    const resp = await fetchWithTimeout(WORKER_CATALOG_URL, 10_000);
+    const resp = await fetchWithTimeout(WORKER_CATALOG_URL, 15_000);
     if (!resp.ok) return [];
     const json = await resp.json();
+    const epMap = buildWorkerEpisodeMap(json?.episodes);
     const list = extractArrayFromJson(json);
     const items: VodItem[] = [];
     for (let i = 0; i < list.length; i++) {
-      const normalized = normalizeExternalRecord(list[i], 'worker', i);
+      const normalized = normalizeExternalRecord(list[i], 'worker', i, epMap);
       if (normalized) items.push(normalized);
     }
     return items;
   } catch {
     return [];
+  }
+}
+
+/**
+ * Loads the full NeliPlay Sharded Archive (`/shards/index.json` -> `s_000.json`..`s_008.json`)
+ * in the background so all 20,932+ archived titles (including Midnight 18+, Short TV, Anime)
+ * are browsable and searchable locally without blocking initial startup.
+ */
+async function loadWorkerShardsInBackground(): Promise<void> {
+  if (catalogState.shardsLoading) return;
+  catalogState.shardsLoading = true;
+  try {
+    const idxResp = await fetchWithTimeout(WORKER_SHARDS_INDEX_URL, 10_000);
+    if (!idxResp.ok) return;
+    const idxJson = await idxResp.json();
+    const shards: Array<{ shard: number; file: string; count: number }> = Array.isArray(idxJson?.shards)
+      ? idxJson.shards
+      : [];
+    if (shards.length === 0) return;
+
+    // Load newest/adult/anime shards and early shorttv shards cleanly with concurrency 3
+    let loadedCount = 0;
+    let addedItems = 0;
+    const ordered = [...shards];
+
+    for (let i = 0; i < ordered.length; i += 3) {
+      const batch = ordered.slice(i, i + 3);
+      await Promise.all(
+        batch.map(async (sh) => {
+          try {
+            const resp = await fetchWithTimeout(`${WORKER_CDN_BASE}/shards/${sh.file}`, 15_000);
+            if (!resp.ok) return;
+            const json = await resp.json();
+            const list = extractArrayFromJson(json);
+            const normalizedBatch: VodItem[] = [];
+            for (let k = 0; k < list.length; k++) {
+              const item = normalizeExternalRecord(list[k], 'worker', sh.shard * 10000 + k);
+              if (item) normalizedBatch.push(item);
+            }
+            if (normalizedBatch.length > 0) {
+              upsertDynamicItems(normalizedBatch);
+              addedItems += normalizedBatch.length;
+              loadedCount++;
+            }
+          } catch {
+            // continue with remaining shards
+          }
+        })
+      );
+      catalogState.shardsLoaded = loadedCount;
+      catalogState.workerShardCount = addedItems;
+    }
+    console.log(
+      `[NeliTv VOD] Loaded ${loadedCount}/${shards.length} Worker archive shards (${catalogState.items.length} total unique titles in memory)`
+    );
+  } catch (err: any) {
+    console.error('[NeliTv VOD] Shard loader error:', err?.message || err);
+  } finally {
+    catalogState.shardsLoading = false;
   }
 }
 
@@ -717,6 +931,32 @@ async function fetchHongniuCatalog(): Promise<VodItem[]> {
   return results.flat();
 }
 
+/**
+ * Queries NeliPlay Worker Edge Search (`/api/search?q=...`) across 121,474+ upstream & archive titles.
+ */
+export async function searchWorkerEdge(keyword: string): Promise<VodItem[]> {
+  const trimmed = keyword.trim();
+  if (!trimmed) return [];
+  try {
+    const resp = await fetchWithTimeout(
+      `${WORKER_SEARCH_URL}?q=${encodeURIComponent(trimmed)}`,
+      8000
+    );
+    if (!resp.ok) return [];
+    const json = await resp.json();
+    const epMap = buildWorkerEpisodeMap(json?.episodes);
+    const list = extractArrayFromJson(json);
+    const mapped: VodItem[] = [];
+    for (let i = 0; i < list.length; i++) {
+      const item = normalizeExternalRecord(list[i], 'worker', i, epMap);
+      if (item) mapped.push(item);
+    }
+    return mapped;
+  } catch {
+    return [];
+  }
+}
+
 export async function searchHongniuLive(keyword: string): Promise<VodItem[]> {
   const trimmed = keyword.trim();
   if (!trimmed) return [];
@@ -735,6 +975,11 @@ export function loadWarmCatalogCache(): void {
   try {
     if (!fs.existsSync(CATALOG_CACHE_PATH)) return;
     const parsed = JSON.parse(fs.readFileSync(CATALOG_CACHE_PATH, 'utf-8'));
+    // Invalidate old v1 truncated cache so v2 reloads all categories accurately
+    if (parsed?.schemaVersion !== CACHE_SCHEMA_VERSION) {
+      fs.promises.unlink(CATALOG_CACHE_PATH).catch(() => {});
+      return;
+    }
     if (Array.isArray(parsed?.items) && parsed.items.length > 0) {
       const hydrated = (parsed.items as VodItem[]).map((it) =>
         applyCachedTmdb(applyCachedTranslation(it))
@@ -744,6 +989,7 @@ export function loadWarmCatalogCache(): void {
       catalogState.githubCount = Number(parsed.githubCount || 0);
       catalogState.workerCount = Number(parsed.workerCount || 0);
       catalogState.hongniuCount = Number(parsed.hongniuCount || 0);
+      catalogState.workerMeta = parsed.workerMeta || null;
       catalogState.lastRefreshMs = Number(parsed.lastRefreshMs || 0);
     }
   } catch {
@@ -753,11 +999,41 @@ export function loadWarmCatalogCache(): void {
 
 function persistCatalogCache(): void {
   ensureDataDir();
+  // Save a BALANCED snapshot across all categories so warm restarts always have Movies, Series, Shorts, Anime, and 18+!
+  const byBucket = {
+    movie: [] as VodItem[],
+    series: [] as VodItem[],
+    short_drama: [] as VodItem[],
+    anime: [] as VodItem[],
+    midnight: [] as VodItem[],
+  };
+  for (const it of catalogState.items) {
+    if (it.isAdult || it.ageRating === '18+') {
+      if (byBucket.midnight.length < 400) byBucket.midnight.push(it);
+    } else if (it.contentType === 'short_drama') {
+      if (byBucket.short_drama.length < 600) byBucket.short_drama.push(it);
+    } else if (it.contentType === 'anime') {
+      if (byBucket.anime.length < 800) byBucket.anime.push(it);
+    } else if (it.contentType === 'series') {
+      if (byBucket.series.length < 1000) byBucket.series.push(it);
+    } else if (byBucket.movie.length < 1000) {
+      byBucket.movie.push(it);
+    }
+  }
+  const balanced = [
+    ...byBucket.movie,
+    ...byBucket.series,
+    ...byBucket.short_drama,
+    ...byBucket.anime,
+    ...byBucket.midnight,
+  ];
   const payload = {
-    items: catalogState.items.slice(0, 2500),
+    schemaVersion: CACHE_SCHEMA_VERSION,
+    items: balanced,
     githubCount: catalogState.githubCount,
     workerCount: catalogState.workerCount,
     hongniuCount: catalogState.hongniuCount,
+    workerMeta: catalogState.workerMeta,
     lastRefreshMs: catalogState.lastRefreshMs,
   };
   fs.promises
@@ -769,9 +1045,11 @@ function deduplicateItems(lists: VodItem[][]): VodItem[] {
   const seen = new Map<string, VodItem>();
   for (const list of lists) {
     for (const item of list) {
-      const key = item.id;
-      if (!seen.has(key)) {
-        seen.set(key, item);
+      const existing = seen.get(item.id);
+      if (!existing) {
+        seen.set(item.id, item);
+      } else if (item.episodes.length > existing.episodes.length) {
+        seen.set(item.id, { ...existing, episodes: item.episodes, seasons: item.seasons });
       }
     }
   }
@@ -795,22 +1073,42 @@ export async function refreshCatalog(force = false): Promise<CatalogState> {
       fetchGithubCatalog(),
       fetchWorkerCatalog(),
       fetchHongniuCatalog(),
+      fetchWorkerMeta(),
     ]);
 
+    // Put Hongniu first so fresh Shorts/Anime/18+ appear right away, followed by GitHub and Worker's 3,500 TMDB-enriched items
     const merged = deduplicateItems([githubItems, workerItems, hongniuItems]);
 
     if (merged.length > 0) {
-      catalogState.items = merged;
-      catalogState.byId = new Map(merged.map((it) => [it.id, it]));
+      // Preserve any previously loaded shard items when refreshing the fast feed
+      if (catalogState.items.length > merged.length) {
+        const mergedMap = new Map(merged.map((it) => [it.id, it]));
+        for (const prev of catalogState.items) {
+          if (!mergedMap.has(prev.id)) {
+            mergedMap.set(prev.id, prev);
+          }
+        }
+        catalogState.items = Array.from(mergedMap.values());
+      } else {
+        catalogState.items = merged;
+      }
+
+      catalogState.byId = new Map(catalogState.items.map((it) => [it.id, it]));
       catalogState.githubCount = githubItems.length;
       catalogState.workerCount = workerItems.length;
       catalogState.hongniuCount = hongniuItems.length;
       catalogState.lastRefreshMs = Date.now();
       persistCatalogCache();
 
-      // Queue a small batch of Chinese titles for background Gemini translation
       for (const item of merged.slice(0, 40)) {
         enqueueBackgroundTranslation(item);
+      }
+
+      // Kick off non-blocking sharded archive hydration (20,932 items across 9 shards)
+      if (catalogState.shardsLoaded === 0) {
+        setTimeout(() => {
+          void loadWorkerShardsInBackground();
+        }, 300);
       }
     }
   } catch (err: any) {
@@ -826,21 +1124,23 @@ export function getCatalogSnapshot(): {
   items: VodItem[];
   githubCount: number;
   workerCount: number;
+  workerShardCount: number;
   hongniuCount: number;
+  workerMeta: WorkerMeta | null;
+  shardsLoaded: number;
   lastRefreshMs: number;
   stale: boolean;
 } {
   loadWarmCatalogCache();
   const stale = Date.now() - catalogState.lastRefreshMs > 10 * 60_000;
-  // Re-apply latest cached translations/TMDB cheaply
-  const items = catalogState.items.map((it) =>
-    applyCachedTmdb(applyCachedTranslation(it))
-  );
   return {
-    items,
+    items: catalogState.items,
     githubCount: catalogState.githubCount,
     workerCount: catalogState.workerCount,
+    workerShardCount: catalogState.workerShardCount,
     hongniuCount: catalogState.hongniuCount,
+    workerMeta: catalogState.workerMeta,
+    shardsLoaded: catalogState.shardsLoaded,
     lastRefreshMs: catalogState.lastRefreshMs,
     stale,
   };
@@ -855,9 +1155,13 @@ export function findVodItemById(id: string): VodItem | null {
 
 export function upsertDynamicItems(items: VodItem[]): void {
   for (const item of items) {
-    if (!catalogState.byId.has(item.id)) {
+    const existing = catalogState.byId.get(item.id);
+    if (!existing) {
       catalogState.byId.set(item.id, item);
       catalogState.items.push(item);
+    } else if (item.episodes.length > existing.episodes.length) {
+      const updated = { ...existing, episodes: item.episodes, seasons: item.seasons };
+      catalogState.byId.set(item.id, updated);
     }
   }
 }

@@ -85,6 +85,14 @@ export interface VodCatalogResponse {
     worker: number;
     hongniu: number;
   };
+  workerMeta?: {
+    totalItems: number;
+    totalArchivedItems: number;
+    totalServerItems: number;
+    totalShards: number;
+    generatedAt?: string;
+  };
+  shardsLoaded?: number;
   stale?: boolean;
 }
 

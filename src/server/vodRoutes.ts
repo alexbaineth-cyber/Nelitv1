@@ -18,11 +18,14 @@ import {
 } from './vodTmdb.ts';
 import {
   fetchHongniuCategoryPage,
+  fetchHongniuEpisodesForId,
+  fetchWorkerMeta,
   findVodItemById,
   getCatalogSnapshot,
   loadWarmCatalogCache,
   refreshCatalog,
   searchHongniuLive,
+  searchWorkerEdge,
   upsertDynamicItems,
 } from './vodSources.ts';
 
@@ -189,20 +192,31 @@ async function computeSearch(
     } else {
       activeUpstreamSearches++;
       try {
-        const liveItems = await searchHongniuLive(q);
+        // Combine NeliPlay Worker Edge Search (121,474+ titles) AND Hongniu live search in parallel!
+        const [workerItems, hongniuItems] = await Promise.all([
+          searchWorkerEdge(q),
+          searchHongniuLive(q),
+        ]);
+        const liveItems = [...workerItems, ...hongniuItems];
         if (liveItems.length > 0) {
           upsertDynamicItems(liveItems);
           const filteredLive = liveItems.filter(
             (item) => matchesContentType(item, contentType) && matchesGenre(item, genre)
           );
           const seen = new Set(localMatches.map((it) => it.id));
-          merged = [...localMatches];
-          for (const li of filteredLive) {
+          merged = [...filteredLive];
+          for (const li of localMatches) {
             if (!seen.has(li.id)) {
               seen.add(li.id);
               merged.push(li);
             }
           }
+          // Deduplicate cleanly while prioritizing Worker TMDB-enriched matches
+          const dedup = new Map<string, VodItem>();
+          for (const it of merged) {
+            if (!dedup.has(it.id)) dedup.set(it.id, it);
+          }
+          merged = Array.from(dedup.values());
         }
       } catch {
         degraded = true;
@@ -254,22 +268,47 @@ export function registerVodRoutes(app: Express): void {
     void refreshCatalog(false);
   }, 15 * 60_000).unref();
 
-  // 1. Health & configuration status (non-secret booleans only)
+  // 1. Health, category breakdown & NeliPlay Worker CDN meta (non-secret booleans only)
   app.get('/api/vod/health', (_req: Request, res: Response) => {
     const snap = getCatalogSnapshot();
+    const counts = { movie: 0, series: 0, short_drama: 0, anime: 0, midnight: 0 };
+    for (const it of snap.items) {
+      if (it.isAdult || it.ageRating === '18+') counts.midnight++;
+      else if (it.contentType === 'short_drama') counts.short_drama++;
+      else if (it.contentType === 'anime') counts.anime++;
+      else if (it.contentType === 'series') counts.series++;
+      else counts.movie++;
+    }
     res.set(CACHE_HEADERS).json({
       success: true,
       totalItems: snap.items.length,
+      categoryCounts: counts,
       sources: {
         github: snap.githubCount,
         worker: snap.workerCount,
+        workerShards: snap.workerShardCount,
         hongniu: snap.hongniuCount,
       },
+      shardsLoaded: snap.shardsLoaded,
+      workerMeta: snap.workerMeta,
       geminiConfigured: isGeminiConfigured(),
       tmdbConfigured: isTmdbConfigured(),
       stale: snap.stale,
       activeUpstreamSearches,
       lastRefreshAt: snap.lastRefreshMs ? new Date(snap.lastRefreshMs).toISOString() : null,
+    });
+  });
+
+  // 1b. Direct proxy to NeliPlay Worker CDN /meta.json + local counts
+  app.get('/api/vod/meta', async (_req: Request, res: Response) => {
+    const snap = getCatalogSnapshot();
+    const meta = snap.workerMeta || (await fetchWorkerMeta());
+    res.set(CACHE_HEADERS).json({
+      success: true,
+      cdnUrl: 'https://neliplay-catalog.aibaynith.workers.dev/',
+      meta,
+      loadedInMemory: snap.items.length,
+      shardsLoaded: snap.shardsLoaded,
     });
   });
 
@@ -360,6 +399,8 @@ export function registerVodRoutes(app: Express): void {
           worker: snap.workerCount,
           hongniu: snap.hongniuCount,
         },
+        workerMeta: snap.workerMeta || undefined,
+        shardsLoaded: snap.shardsLoaded,
         stale: snap.stale || undefined,
       });
     } catch (err: any) {
@@ -388,9 +429,37 @@ export function registerVodRoutes(app: Express): void {
         return res.status(404).json({ success: false, error: 'Title not found' });
       }
 
+      // If a series/anime/short drama only has 1 placeholder episode, fetch full episode list from Hongniu
+      let hydratedItem = item;
+      if (
+        hydratedItem.episodes.length <= 1 &&
+        hydratedItem.contentType !== 'movie' &&
+        (hydratedItem.sourceId || hydratedItem.id)
+      ) {
+        const fullEps = await fetchHongniuEpisodesForId(
+          hydratedItem.sourceId || hydratedItem.id,
+          hydratedItem.id
+        ).catch(() => []);
+        if (fullEps.length > 1) {
+          hydratedItem = {
+            ...hydratedItem,
+            episodes: fullEps,
+            seasons: [
+              {
+                seasonNumber: 1,
+                label: 'Season 1',
+                episodes: fullEps,
+              },
+            ],
+            streamUrl: (fullEps.find((e) => e.format === 'hls') || fullEps[0]).streamUrl,
+          };
+          upsertDynamicItems([hydratedItem]);
+        }
+      }
+
       // Translate title/synopsis first so TMDB matching works for Chinese titles
-      const [translated] = await translateItemsBounded([applyCachedTranslation(item)], 2200, 1);
-      const enriched = await enrichVodItemWithTmdb(translated || item);
+      const [translated] = await translateItemsBounded([applyCachedTranslation(hydratedItem)], 2200, 1);
+      const enriched = await enrichVodItemWithTmdb(translated || hydratedItem);
 
       const snap = getCatalogSnapshot();
       const related = snap.items
