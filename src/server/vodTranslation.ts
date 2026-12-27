@@ -40,7 +40,34 @@ let cacheLoaded = false;
 
 let geminiClient: GoogleGenAI | null = null;
 let geminiCircuitUntil = 0;
+let geminiCircuitLogged = false;
+let activeBatchPromise: Promise<Map<string, CachedTranslation>> | null = null;
 let lastTranslateDiag = 'idle';
+
+function tripGeminiCircuit(status: number, msg: string, context: string): void {
+  const lower = msg.toLowerCase();
+  const isDailyLimit =
+    lower.includes('per day') ||
+    lower.includes('daily') ||
+    lower.includes('500 requests per') ||
+    lower.includes('quota');
+  const durationMs =
+    status === 429 ? (isDailyLimit ? 60 * 60_000 : 2 * 60_000) : 30_000;
+  geminiCircuitUntil = Math.max(geminiCircuitUntil, Date.now() + durationMs);
+  if (!geminiCircuitLogged) {
+    geminiCircuitLogged = true;
+    const mins = Math.round(durationMs / 60_000);
+    console.warn(
+      `[NeliTv Translate] Pausing Gemini calls for ${mins || 1}m after ${context} (${status}): ${msg.slice(0, 120)}`
+    );
+  }
+}
+
+function resetGeminiCircuitLogIfOpen(): void {
+  if (Date.now() >= geminiCircuitUntil && geminiCircuitLogged) {
+    geminiCircuitLogged = false;
+  }
+}
 
 export function getLastTranslateDiag(): string {
   return lastTranslateDiag;
@@ -270,10 +297,8 @@ async function callGeminiTranslate(
   } catch (err: any) {
     const status = err?.status || err?.statusCode || 0;
     const msg = String(err?.message || '');
-    if (status === 429) {
-      geminiCircuitUntil = Date.now() + (msg.toLowerCase().includes('per day') ? 30 * 60_000 : 60_000);
-    } else if (status >= 500) {
-      geminiCircuitUntil = Date.now() + 25_000;
+    if (status === 429 || status >= 500) {
+      tripGeminiCircuit(status, msg, 'single');
     }
     return null;
   }
@@ -287,6 +312,7 @@ export async function translateTitlesBatch(
   rawTitles: string[]
 ): Promise<Map<string, CachedTranslation>> {
   loadCachesOnce();
+  resetGeminiCircuitLogIfOpen();
   const output = new Map<string, CachedTranslation>();
   if (!isGeminiConfigured() || Date.now() < geminiCircuitUntil) return output;
 
@@ -308,6 +334,11 @@ export async function translateTitlesBatch(
 
   const pending = Array.from(uniqueCleaned.keys()).slice(0, 12);
   if (pending.length === 0) return output;
+
+  // Single-flight guard: avoid firing parallel Gemini batches that exhaust rate limits
+  if (activeBatchPromise) {
+    return output;
+  }
 
   const client = getGeminiClient();
   if (!client) return output;
@@ -333,69 +364,74 @@ export async function translateTitlesBatch(
   const startedAt = Date.now();
   lastTranslateDiag = `calling:${pending.length}`;
 
-  try {
-    const numbered = pending.map((t, idx) => `${idx}: ${t}`).join('\n');
-    const interaction = await runGeminiInteraction(client, {
-      system_instruction:
-        'Translate each numbered Chinese movie/series/anime/short-drama title into its exact official English title (matching TMDB/IMDb naming when known). Never include Chinese characters in "en". Return JSON only.',
-      input: numbered,
-      schema,
-    });
+  const runPromise = (async () => {
+    try {
+      const numbered = pending.map((t, idx) => `${idx}: ${t}`).join('\n');
+      const interaction = await runGeminiInteraction(client, {
+        system_instruction:
+          'Translate each numbered Chinese movie/series/anime/short-drama title into its exact official English title (matching TMDB/IMDb naming when known). Never include Chinese characters in "en". Return JSON only.',
+        input: numbered,
+        schema,
+      });
 
-    const elapsed = Date.now() - startedAt;
-    const raw = (interaction.output_text || '').trim();
-    if (!raw) {
-      lastTranslateDiag = `empty:${elapsed}ms`;
-      return output;
-    }
-    const parsed = parseJsonSafe<{
-      items?: Array<{ i: number; en: string }>;
-    }>(raw);
-    if (!parsed || !Array.isArray(parsed.items)) {
-      lastTranslateDiag = `bad_json:${elapsed}ms`;
-      return output;
-    }
-
-    let translatedCount = 0;
-    const now = Date.now();
-    for (const entry of parsed.items) {
-      const idx = Number(entry?.i);
-      const en = typeof entry?.en === 'string' ? entry.en.trim() : '';
-      if (!Number.isInteger(idx) || idx < 0 || idx >= pending.length || !en) continue;
-      if (containsChinese(en)) continue;
-      const cleaned = pending[idx];
-      const existing = translationCache[cleaned];
-      const record: CachedTranslation = {
-        ...existing,
-        titleEn: en,
-        updatedAt: now,
-      };
-      translationCache[cleaned] = record;
-      output.set(cleaned, record);
-
-      const rawAliases = uniqueCleaned.get(cleaned) || [];
-      for (const alias of rawAliases) {
-        translationCache[alias] = record;
-        output.set(alias, record);
+      const elapsed = Date.now() - startedAt;
+      const raw = (interaction.output_text || '').trim();
+      if (!raw) {
+        lastTranslateDiag = `empty:${elapsed}ms`;
+        return output;
       }
-      translatedCount++;
-    }
-    lastTranslateDiag = `ok:${translatedCount}/${pending.length}:${elapsed}ms`;
-    if (translatedCount > 0) scheduleTranslationFlush();
-  } catch (err: any) {
-    const status = err?.status || err?.statusCode || 0;
-    const elapsed = Date.now() - startedAt;
-    const msg = String(err?.message || '');
-    lastTranslateDiag = `err:${status}:${elapsed}ms:${msg.slice(0, 80)}`;
-    console.warn('[NeliTv Translate] batch error:', lastTranslateDiag);
-    if (status === 429) {
-      geminiCircuitUntil = Date.now() + (msg.toLowerCase().includes('per day') ? 30 * 60_000 : 60_000);
-    } else if (status >= 500) {
-      geminiCircuitUntil = Date.now() + 25_000;
-    }
-  }
+      const parsed = parseJsonSafe<{
+        items?: Array<{ i: number; en: string }>;
+      }>(raw);
+      if (!parsed || !Array.isArray(parsed.items)) {
+        lastTranslateDiag = `bad_json:${elapsed}ms`;
+        return output;
+      }
 
-  return output;
+      let translatedCount = 0;
+      const now = Date.now();
+      for (const entry of parsed.items) {
+        const idx = Number(entry?.i);
+        const en = typeof entry?.en === 'string' ? entry.en.trim() : '';
+        if (!Number.isInteger(idx) || idx < 0 || idx >= pending.length || !en) continue;
+        if (containsChinese(en)) continue;
+        const cleaned = pending[idx];
+        const existing = translationCache[cleaned];
+        const record: CachedTranslation = {
+          ...existing,
+          titleEn: en,
+          updatedAt: now,
+        };
+        translationCache[cleaned] = record;
+        output.set(cleaned, record);
+
+        const rawAliases = uniqueCleaned.get(cleaned) || [];
+        for (const alias of rawAliases) {
+          translationCache[alias] = record;
+          output.set(alias, record);
+        }
+        translatedCount++;
+      }
+      lastTranslateDiag = `ok:${translatedCount}/${pending.length}:${elapsed}ms`;
+      if (translatedCount > 0) scheduleTranslationFlush();
+    } catch (err: any) {
+      const status = err?.status || err?.statusCode || 0;
+      const elapsed = Date.now() - startedAt;
+      const msg = String(err?.message || '');
+      lastTranslateDiag = `err:${status}:${elapsed}ms:${msg.slice(0, 80)}`;
+      if (status === 429 || status >= 500) {
+        tripGeminiCircuit(status, msg, 'batch');
+      } else {
+        console.warn('[NeliTv Translate] batch error:', lastTranslateDiag);
+      }
+    } finally {
+      activeBatchPromise = null;
+    }
+    return output;
+  })();
+
+  activeBatchPromise = runPromise;
+  return runPromise;
 }
 
 export function getCachedTranslation(title: string, synopsis?: string): CachedTranslation | null {
@@ -675,7 +711,7 @@ export async function generateCaptionsVtt(
       .join('\n');
 
     const interaction = await client.interactions.create({
-      model: 'gemini-helium',
+      model: 'gemini-3.5-flash-lite',
       system_instruction: `You generate clean, concise WebVTT opening-summary subtitle cues strictly in ${targetLang}. Keep each cue under 80 characters.`,
       input: prompt,
       response_format: {
@@ -716,7 +752,7 @@ export async function generateCaptionsVtt(
   } catch (err: any) {
     const status = err?.status || err?.statusCode || 0;
     if (status === 429 || status >= 500) {
-      geminiCircuitUntil = Date.now() + 30_000;
+      tripGeminiCircuit(status, String(err?.message || ''), 'captions');
     }
     return buildFallbackVtt(item, lang);
   }

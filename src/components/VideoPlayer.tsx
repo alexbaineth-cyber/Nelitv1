@@ -22,6 +22,8 @@ import { useNetworkProfile, getNetworkSnapshot, getAdaptiveStartBandwidthBps } f
 import { OfflineWatchPlaceholder } from './OfflineWatchPlaceholder.tsx';
 import { AdsterraFullscreenBanner } from './AdsterraAds.tsx';
 import { NELI_VOICE_PLAYER_EVENT, VoicePlayerCommandDetail } from '../utils/neliVoiceBridge.ts';
+import { BaynithLivePlayer } from './BaynithLivePlayer.tsx';
+import { extractBaynithChannelId } from '../utils/baynithLiveApi.ts';
 
 const BRIGHTNESS_LEVELS = [0.5, 0.75, 0.9, 1.0, 1.1, 1.25, 1.5] as const;
 const BRIGHTNESS_CLASSES = [
@@ -72,7 +74,7 @@ interface VideoPlayerProps {
   onToggleFullscreen?: (isFullscreen: boolean) => void;
 }
 
-export const VideoPlayer: React.FC<VideoPlayerProps> = ({
+const LegacyVideoPlayer: React.FC<VideoPlayerProps> = ({
   channel,
   fallbackChannel,
   onSwitchChannel,
@@ -2312,3 +2314,20 @@ function persistAbrBandwidthEstimate(bps: number) {
     </div>
   );
 };
+
+export const VideoPlayer: React.FC<VideoPlayerProps> = (props) => {
+  const baynithId = extractBaynithChannelId(props.channel);
+  if (baynithId) {
+    return (
+      <BaynithLivePlayer
+        channelId={baynithId}
+        channelName={props.channel.name}
+        logoUrl={props.channel.thumbnailUrl}
+        isFullPage={props.isFullPage}
+        onToggleFullscreen={props.onToggleFullscreen}
+      />
+    );
+  }
+  return <LegacyVideoPlayer {...props} />;
+};
+

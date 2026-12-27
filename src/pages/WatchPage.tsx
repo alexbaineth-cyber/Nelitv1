@@ -10,6 +10,7 @@ import { getChannelRouteSlug, getChannelShareUrl } from '../utils/channelRoute.t
 import { isChannelLocked, getFreeFallbackChannels } from '../utils/channelAccess.ts';
 import { AdBanner } from '../components/AdBanner';
 import { AdsterraBanner, ADSTERRA_SMART_LINK } from '../components/AdsterraAds.tsx';
+import { extractBaynithChannelId, fetchBaynithChannels } from '../utils/baynithLiveApi.ts';
 
 interface WatchPageProps {
   currentChannel: Channel;
@@ -48,6 +49,48 @@ export const WatchPage: React.FC<WatchPageProps> = ({
 
   const isFavorite = favorites.includes(currentChannel.id);
   const isFullViewport = isWatchPageFullPage;
+  const currentBaynithId = extractBaynithChannelId(currentChannel);
+  const [liveServerChannels, setLiveServerChannels] = useState<Channel[]>([]);
+
+  // Fetch Baynith TV server channel list (session-only memory cache, never hardcoded stream URLs)
+  useEffect(() => {
+    let active = true;
+    fetchBaynithChannels()
+      .then((entries) => {
+        if (!active || entries.length === 0) return;
+        const existingBaynithIds = new Set(
+          channels.map((ch) => extractBaynithChannelId(ch)).filter(Boolean)
+        );
+        const extras: Channel[] = entries
+          .filter((entry) => entry.id && !existingBaynithIds.has(entry.id))
+          .map((entry, idx) => ({
+            id: entry.id,
+            name: entry.title || entry.name || 'Live Channel',
+            description: entry.description || `${entry.title || entry.name || 'Live'} stream`,
+            streamUrl: '',
+            streamFormat: entry.stream_type === 'hls' ? 'hls' : 'dash',
+            thumbnailUrl: entry.logo || '',
+            category: [String(entry.category || 'entertainment').toLowerCase()],
+            language: String(entry.language || 'sw').toLowerCase().includes('sw') ? 'sw' : 'en',
+            isActive: true,
+            isOnline: true,
+            isMaintenance: false,
+            isAdult: false,
+            order: 300 + idx,
+            viewerCount: 0,
+            totalViews: 0,
+            requiredPackages: [],
+            encryptionType: 'none',
+            isAzam: String(entry.title || entry.name || '').toLowerCase().includes('azam'),
+            bandwidthSaverSupported: false,
+          }));
+        setLiveServerChannels(extras);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [channels]);
 
   useEffect(() => {
     document.title = `${currentChannel.name} | Watch On NeliTv`;
@@ -121,7 +164,8 @@ export const WatchPage: React.FC<WatchPageProps> = ({
     showToast(`Link ya ${currentChannel.name} imenakiliwa!`);
   };
 
-  const sideChannels = channels.filter(c => c.id !== currentChannel.id);
+  const mergedChannels = liveServerChannels.length > 0 ? [...channels, ...liveServerChannels] : channels;
+  const sideChannels = mergedChannels.filter(c => c.id !== currentChannel.id);
 
   return (
     <div className={`min-h-screen ${isFullViewport ? 'bg-black' : 'bg-[#0b0e14] pb-24 md:pb-16 text-slate-100'}`}>
@@ -215,7 +259,7 @@ export const WatchPage: React.FC<WatchPageProps> = ({
                 </div>
               ) : (
                 <VideoPlayer
-                  key={currentChannel.id}
+                  key={currentBaynithId ? 'baynith-direct-live' : currentChannel.id}
                   channel={currentChannel}
                   fallbackChannel={sideChannels[0]}
                   onSwitchChannel={onSelectChannel}
