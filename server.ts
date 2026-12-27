@@ -13,6 +13,7 @@ import { registerStreamGeneratorRoutes } from './src/server/streamGeneratorRoute
 import { StreamGeneratorStore } from './src/server/streamGeneratorStore.ts';
 import { isFreeAccountEmail, FREE_ACCOUNTS, FREE_PLAN_NAME, FREE_EXPIRATION_LIFETIME } from './src/data/freeAccounts.ts';
 import { registerVodRoutes } from './src/server/vodRoutes.ts';
+import { registerLiveBackendRoutes } from './src/server/liveBackendRoutes.ts';
 import {
   channelHealthGuardian,
   manifestEdgeCache,
@@ -4754,6 +4755,9 @@ app.get('/api/harakapay/config', (_req: Request, res: Response) => {
 
 // 10c. Standalone Streaming VOD Catalog, Search, TMDB, Captions & SSRF-Safe Stream Proxy
 registerVodRoutes(app);
+
+// 10d. Direct Live TV Backend Server (16-channel DASH ClearKey + HLS catalog with RAM ticket pre-warming)
+registerLiveBackendRoutes(app);
 
 // 11. Dynamic Sitemap Generator for Google Search Console & SEO
 app.get('/sitemap.xml', (_req: Request, res: Response) => {

@@ -11,6 +11,15 @@ export const KNOWN_BAYNITH_CHANNEL_IDS = new Set<string>([
   '6b2f1f250e11253066120055', // Azam Sport 3
   '6b2f1f250e11253066120056', // Azam Sport 4
   '6b2f1f250e11253066120057', // Azam Sport 5
+  '6b2f215e19088d6c3f28acd0', // Sinema Zetu
+  '6b2f215e19088d6c3f28acd1', // Crown TV
+  '6b2f215e19088d6c3f28acd2', // UTV
+  '6b2f215e19088d6c3f28acd4', // Nickelodeon
+  '6b2f26af9a76aa2080abb3c5', // Baby Shark TV
+  '6a5c847f5f426877ab84428e', // POP Animation Network
+  '6a5c84416754cf3355e678af', // Tiny PoP
+  '6a5c84241473ab37053aede5', // Catholic TV
+  '6a5c83b92923102bc1be6243', // Tom and Jerry
 ]);
 
 export interface BaynithChannelEntry {
@@ -31,6 +40,7 @@ export interface BaynithPlaybackTicket {
   stream_type: 'dash' | 'hls';
   kid: string;
   clear_key: string;
+  clearKeys?: Record<string, string>;
   expires_in: number;
   renew_after: number;
   manifest_url: string;
@@ -47,7 +57,7 @@ export class BaynithApiError extends Error {
   }
 }
 
-// Session-only in-memory cache for /123/channels (never persisted to localStorage)
+// Session-only in-memory cache for channel list (never persisted to localStorage)
 let sessionChannelsCache: BaynithChannelEntry[] | null = null;
 let sessionChannelsPromise: Promise<BaynithChannelEntry[]> | null = null;
 const preconnectedOrigins = new Set<string>();
@@ -84,7 +94,7 @@ export function warmBaynithConnection(): void {
 }
 
 /**
- * Extracts a Baynith TV server channel ID from a Channel object without using embeds or hardcoded stream URLs.
+ * Extracts a backend live channel ID from a Channel object without using embeds or hardcoded stream URLs.
  */
 export function extractBaynithChannelId(channel?: Partial<Channel> | null): string | null {
   if (!channel) return null;
@@ -112,8 +122,8 @@ export function extractBaynithChannelId(channel?: Partial<Channel> | null): stri
 }
 
 /**
- * Fetches the live channel catalog from the Baynith TV server.
- * Cached in memory for the current session only.
+ * Fetches the live channel catalog from our Express backend (/api/live/channels)
+ * merged with upstream metadata (session-only memory cache).
  */
 export async function fetchBaynithChannels(force = false): Promise<BaynithChannelEntry[]> {
   preconnectOrigin(BAYNITH_ORIGIN);
@@ -126,17 +136,44 @@ export async function fetchBaynithChannels(force = false): Promise<BaynithChanne
 
   const req = (async () => {
     try {
-      const resp = await fetch(`${BAYNITH_API_BASE}?path=/123/channels`, {
-        method: 'GET',
-        headers: { Accept: 'application/json' },
-      });
-      if (!resp.ok) {
-        throw new BaynithApiError(resp.status, `Channel list unavailable (${resp.status})`);
+      const [localResp, upstreamResp] = await Promise.allSettled([
+        fetch('/api/live/channels', { headers: { Accept: 'application/json' }, cache: 'no-store' }),
+        fetch(`${BAYNITH_API_BASE}?path=/123/channels`, { headers: { Accept: 'application/json' } }),
+      ]);
+
+      const merged = new Map<string, BaynithChannelEntry>();
+
+      if (localResp.status === 'fulfilled' && localResp.value.ok) {
+        const localJson = await localResp.value.json();
+        const items: BaynithChannelEntry[] = Array.isArray(localJson?.channels)
+          ? localJson.channels
+          : [];
+        for (const it of items) {
+          if (it.id) merged.set(it.id, it);
+        }
       }
-      const data = await resp.json();
-      const raw: BaynithChannelEntry[] = Array.isArray(data?.channels) ? data.channels : [];
-      sessionChannelsCache = raw;
-      return raw;
+
+      if (upstreamResp.status === 'fulfilled' && upstreamResp.value.ok) {
+        const upJson = await upstreamResp.value.json();
+        const items: BaynithChannelEntry[] = Array.isArray(upJson?.channels)
+          ? upJson.channels
+          : [];
+        for (const it of items) {
+          if (!it.id) continue;
+          const existing = merged.get(it.id);
+          merged.set(it.id, {
+            ...existing,
+            ...it,
+            title: it.title || it.name || existing?.title || 'Live Channel',
+          });
+        }
+      }
+
+      const result = Array.from(merged.values());
+      if (result.length > 0) {
+        sessionChannelsCache = result;
+      }
+      return result;
     } finally {
       sessionChannelsPromise = null;
     }
@@ -150,25 +187,86 @@ function resolveAbsoluteManifestUrl(manifestUrl: string): string {
   const trimmed = (manifestUrl || '').trim();
   if (!trimmed) return '';
   if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  if (trimmed.startsWith('/api/')) return trimmed;
   if (trimmed.startsWith('/')) return `${BAYNITH_ORIGIN}${trimmed}`;
   return `${BAYNITH_ORIGIN}/${trimmed}`;
 }
 
+function normalizeTicketResponse(data: any): BaynithPlaybackTicket {
+  const streamType = String(data?.stream_type || '').toLowerCase() === 'hls' ? 'hls' : 'dash';
+  const manifestUrl = typeof data?.manifest_url === 'string' ? data.manifest_url.trim() : '';
+  const streamUrl = typeof data?.stream_url === 'string' ? data.stream_url.trim() : '';
+  const kid = typeof data?.kid === 'string' ? data.kid.trim() : '';
+  const clearKey = typeof data?.clear_key === 'string' ? data.clear_key.trim() : '';
+  const clearKeys: Record<string, string> =
+    data?.clearKeys && typeof data.clearKeys === 'object' ? { ...data.clearKeys } : {};
+  if (kid && clearKey && !clearKeys[kid]) {
+    clearKeys[kid] = clearKey;
+  }
+  const expiresIn = Number(data?.expires_in) > 0 ? Number(data.expires_in) : 3600;
+  const renewAfter =
+    Number(data?.renew_after) > 0
+      ? Number(data.renew_after)
+      : Math.max(60, Math.floor(expiresIn * 0.9));
+
+  if (streamUrl) preconnectOrigin(streamUrl);
+
+  return {
+    stream_url: streamUrl,
+    stream_type: streamType,
+    kid,
+    clear_key: clearKey,
+    clearKeys,
+    expires_in: expiresIn,
+    renew_after: renewAfter,
+    manifest_url: manifestUrl,
+    relay: Boolean(data?.relay),
+    resolvedManifestUrl: resolveAbsoluteManifestUrl(manifestUrl),
+  };
+}
+
 /**
- * Resolves live playback URL, stream_type, and ClearKey DRM ticket at runtime.
+ * Resolves live playback URL & ClearKey DRM ticket from our Express backend (/api/live/play) first
+ * for instant pre-warmed startup (<10ms), falling back cleanly to the upstream server API.
  * Never persists stream URLs or keys to localStorage or disk.
  */
 export async function resolveBaynithPlayback(
   channelId: string,
   options?: { fresh?: boolean; signal?: AbortSignal }
 ): Promise<BaynithPlaybackTicket> {
-  preconnectOrigin(BAYNITH_ORIGIN);
   const cleanId = channelId.trim();
+  const freshParam = options?.fresh ? '&fresh=1' : '';
+
+  // 1) Fast local Express backend (/api/live/play)
+  try {
+    const localResp = await fetch(
+      `/api/live/play?channel=${encodeURIComponent(cleanId)}${freshParam}`,
+      {
+        method: 'GET',
+        headers: { Accept: 'application/json' },
+        cache: 'no-store',
+        signal: options?.signal,
+      }
+    );
+    if (localResp.ok) {
+      const data = await localResp.json();
+      const ticket = normalizeTicketResponse(data);
+      if (ticket.stream_url || ticket.resolvedManifestUrl) {
+        return ticket;
+      }
+    }
+  } catch (err: any) {
+    if (err?.name === 'AbortError') throw err;
+    // fall through to direct upstream API
+  }
+
+  // 2) Fallback: direct Baynith TV server API
+  preconnectOrigin(BAYNITH_ORIGIN);
   const params = new URLSearchParams({
     path: '/api/v1/live/play',
     channel: cleanId,
   });
-  const url = `${BAYNITH_API_BASE}?${params.toString()}${options?.fresh ? '&fresh=1' : ''}`;
+  const url = `${BAYNITH_API_BASE}?${params.toString()}${freshParam}`;
 
   const resp = await fetch(url, {
     method: 'GET',
@@ -185,32 +283,11 @@ export async function resolveBaynithPlayback(
       throw new BaynithApiError(403, 'Access to this channel was refused by the server.');
     }
     if (resp.status === 502 || resp.status >= 500) {
-      throw new BaynithApiError(resp.status, 'The streaming server is temporarily busy.');
+      throw new BaynithApiError(502, 'The streaming server is temporarily busy.');
     }
     throw new BaynithApiError(resp.status, `Unable to start stream (error ${resp.status}).`);
   }
 
   const data = await resp.json();
-  const streamType = String(data?.stream_type || '').toLowerCase() === 'hls' ? 'hls' : 'dash';
-  const manifestUrl = typeof data?.manifest_url === 'string' ? data.manifest_url.trim() : '';
-  const streamUrl = typeof data?.stream_url === 'string' ? data.stream_url.trim() : '';
-  const kid = typeof data?.kid === 'string' ? data.kid.trim() : '';
-  const clearKey = typeof data?.clear_key === 'string' ? data.clear_key.trim() : '';
-  const expiresIn = Number(data?.expires_in) > 0 ? Number(data.expires_in) : 3600;
-  const renewAfter = Number(data?.renew_after) > 0 ? Number(data.renew_after) : Math.max(60, Math.floor(expiresIn * 0.9));
-
-  // Preconnect to resolved CDN host right away so segments start downloading immediately
-  if (streamUrl) preconnectOrigin(streamUrl);
-
-  return {
-    stream_url: streamUrl,
-    stream_type: streamType,
-    kid,
-    clear_key: clearKey,
-    expires_in: expiresIn,
-    renew_after: renewAfter,
-    manifest_url: manifestUrl,
-    relay: Boolean(data?.relay),
-    resolvedManifestUrl: resolveAbsoluteManifestUrl(manifestUrl),
-  };
+  return normalizeTicketResponse(data);
 }

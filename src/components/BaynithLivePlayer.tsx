@@ -340,9 +340,13 @@ export const BaynithLivePlayer: React.FC<BaynithLivePlayerProps> = ({
         const userHeight = selectedHeightRef.current;
         const startCap = userHeight > 0 ? userHeight : FAST_START_MAX_HEIGHT;
 
+        const mergedClearKeys: Record<string, string> = { ...(ticket.clearKeys || {}) };
+        if (ticket.kid && ticket.clear_key) {
+          mergedClearKeys[ticket.kid] = ticket.clear_key;
+        }
         player.configure({
           drm: {
-            clearKeys: hasClearKey ? { [ticket.kid]: ticket.clear_key } : {},
+            clearKeys: hasClearKey || Object.keys(mergedClearKeys).length > 0 ? mergedClearKeys : {},
           },
           manifest: {
             dash: {
