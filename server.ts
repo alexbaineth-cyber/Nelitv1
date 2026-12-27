@@ -12,6 +12,7 @@ import { NELI_API_KEY, signClientToken, verifyClientToken } from './src/server/a
 import { registerStreamGeneratorRoutes } from './src/server/streamGeneratorRoutes.ts';
 import { StreamGeneratorStore } from './src/server/streamGeneratorStore.ts';
 import { isFreeAccountEmail, FREE_ACCOUNTS, FREE_PLAN_NAME, FREE_EXPIRATION_LIFETIME } from './src/data/freeAccounts.ts';
+import { registerVodRoutes } from './src/server/vodRoutes.ts';
 import {
   channelHealthGuardian,
   manifestEdgeCache,
@@ -4750,6 +4751,9 @@ app.get('/api/harakapay/config', (_req: Request, res: Response) => {
     }
   });
 });
+
+// 10c. Standalone Streaming VOD Catalog, Search, TMDB, Captions & SSRF-Safe Stream Proxy
+registerVodRoutes(app);
 
 // 11. Dynamic Sitemap Generator for Google Search Console & SEO
 app.get('/sitemap.xml', (_req: Request, res: Response) => {

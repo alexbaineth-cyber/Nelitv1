@@ -21,21 +21,32 @@ const ContactPage = lazy(() => import('./pages/ContactPage.tsx').then((m) => ({ 
 const ApiPortalPage = lazy(() => import('./pages/ApiPortalPage.tsx').then((m) => ({ default: m.ApiPortalPage })));
 const EmbedStudioPage = lazy(() => import('./pages/EmbedStudioPage.tsx').then((m) => ({ default: m.EmbedStudioPage })));
 const NeliAiCenterPage = lazy(() => import('./pages/NeliAiCenterPage.tsx').then((m) => ({ default: m.NeliAiCenterPage })));
+const VodCatalogPage = lazy(() => import('./pages/VodCatalogPage.tsx').then((m) => ({ default: m.VodCatalogPage })));
+const VodWatchPage = lazy(() => import('./pages/VodWatchPage.tsx').then((m) => ({ default: m.VodWatchPage })));
 const EmbedPlayerView = lazy(() => import('./components/EmbedPlayerView.tsx').then((m) => ({ default: m.EmbedPlayerView })));
 const MobileApkLandingView = lazy(() => import('./components/MobileApkLandingView.tsx').then((m) => ({ default: m.MobileApkLandingView })));
 import { DownloadAppModal } from './components/DownloadAppModal.tsx';
 import { LoginModal } from './components/LoginModal.tsx';
 import { PaywallModal } from './components/PaywallModal.tsx';
 import { PrivacyPolicyModal } from './components/PrivacyPolicyModal.tsx';
+import { AgeGateModal } from './components/AgeGateModal.tsx';
 import { CinematicSplash } from './components/CinematicSplash.tsx';
 import { OfflineIndicator } from './components/OfflineIndicator.tsx';
 import { AdsterraGlobalScripts } from './components/AdsterraAds.tsx';
 import { isChannelLocked } from './utils/channelAccess.ts';
+import type { VodItem } from './types/vod.ts';
+import { isMidnightAgeVerified, setMidnightAgeVerified } from './lib/vodApi.ts';
 import { Home, Search, Download, User } from 'lucide-react';
 
 type ActiveRouteTab =
   | 'home'
   | 'watch'
+  | 'movies'
+  | 'series'
+  | 'shorts'
+  | 'anime'
+  | 'midnight'
+  | 'vod-watch'
   | 'search'
   | 'account'
   | 'about'
@@ -53,6 +64,7 @@ type ActiveRouteTab =
 interface RouteResolution {
   tab: ActiveRouteTab;
   channel: Channel | null;
+  vodId?: string | null;
   openPrivacyModal?: boolean;
   openPaywallModal?: boolean;
 }
@@ -82,6 +94,17 @@ function resolveCurrentRoute(): RouteResolution {
   if (queryView === 'api') return { tab: 'api', channel: null };
   if (queryView === 'stream-generator') return { tab: 'stream-generator', channel: null };
   if (queryView === 'server') return { tab: 'server', channel: null };
+
+  // Standalone streaming VOD routes (no ads, no login, no paywall)
+  if (lowerPath === '/movies') return { tab: 'movies', channel: null };
+  if (lowerPath === '/series') return { tab: 'series', channel: null };
+  if (lowerPath === '/shorts' || lowerPath === '/short-drama') return { tab: 'shorts', channel: null };
+  if (lowerPath === '/anime' || lowerPath === '/animation') return { tab: 'anime', channel: null };
+  if (lowerPath === '/midnight' || lowerPath === '/18+') return { tab: 'midnight', channel: null };
+  if (lowerPath.startsWith('/vod/')) {
+    const rawId = decodeURIComponent(pathname.slice('/vod/'.length).replace(/\/+$/, ''));
+    if (rawId) return { tab: 'vod-watch', channel: null, vodId: rawId };
+  }
 
   // Static app & legal routes
   if (lowerPath === '/search') return { tab: 'search', channel: null };
@@ -139,6 +162,15 @@ function MainApp() {
   );
   const [paywallChannel, setPaywallChannel] = useState<Channel | null>(null);
   const [paywallPlanId, setPaywallPlanId] = useState<string>('plan_7days');
+
+  // VOD state (no auth, no paywall, no ads)
+  const [selectedVodId, setSelectedVodId] = useState<string | null>(initialRoute.vodId || null);
+  const [selectedVodItem, setSelectedVodItem] = useState<VodItem | null>(null);
+  const [vodReturnTab, setVodReturnTab] = useState<ActiveRouteTab>('movies');
+  const [ageGateOpen, setAgeGateOpen] = useState<boolean>(
+    () => initialRoute.tab === 'midnight' && !isMidnightAgeVerified()
+  );
+  const [previousTabBeforeGate, setPreviousTabBeforeGate] = useState<ActiveRouteTab>('movies');
 
   const openPaywall = useCallback((channel?: Channel | null, planId?: string) => {
     setPaywallChannel(channel || null);
@@ -302,8 +334,14 @@ function MainApp() {
   }, []);
 
   const navigateToTab = useCallback((nextTab: ActiveRouteTab) => {
+    if (nextTab === 'midnight' && !isMidnightAgeVerified()) {
+      setPreviousTabBeforeGate((prev) => (activeTab !== 'midnight' && activeTab !== 'vod-watch' ? activeTab : prev));
+      setAgeGateOpen(true);
+      return;
+    }
+
     setActiveTabState(nextTab);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    window.scrollTo({ top: 0, behavior: 'auto' });
 
     try {
       const targetUrl =
@@ -313,13 +351,40 @@ function MainApp() {
           ? '/server/stream-generator'
           : nextTab === 'watch' && selectedChannel
           ? `/${getChannelRouteSlug(selectedChannel)}`
+          : nextTab === 'vod-watch' && selectedVodId
+          ? `/vod/${encodeURIComponent(selectedVodId)}`
           : `/${nextTab}`;
 
       if (window.location.pathname !== targetUrl) {
         window.history.pushState({ tab: nextTab }, '', targetUrl);
       }
     } catch {}
-  }, [selectedChannel]);
+  }, [activeTab, selectedChannel, selectedVodId]);
+
+  const handleSelectVodItem = useCallback((item: VodItem, returnTab: string) => {
+    const safeReturn = (returnTab || 'movies') as ActiveRouteTab;
+    setVodReturnTab(safeReturn);
+    setSelectedVodId(item.id);
+    setSelectedVodItem(item);
+    setActiveTabState('vod-watch');
+    window.scrollTo({ top: 0, behavior: 'auto' });
+    try {
+      const targetUrl = `/vod/${encodeURIComponent(item.id)}`;
+      if (window.location.pathname !== targetUrl) {
+        window.history.pushState({ tab: 'vod-watch', vodId: item.id, returnTab: safeReturn }, '', targetUrl);
+      }
+    } catch {}
+  }, []);
+
+  const handleBackFromVod = useCallback(() => {
+    setActiveTabState(vodReturnTab);
+    try {
+      const targetUrl = vodReturnTab === 'home' ? '/' : `/${vodReturnTab}`;
+      if (window.location.pathname !== targetUrl) {
+        window.history.pushState({ tab: vodReturnTab }, '', targetUrl);
+      }
+    } catch {}
+  }, [vodReturnTab]);
 
   const handleSelectChannel = useCallback((channel: Channel) => {
     if (isChannelLocked(channel, hasActiveSubscription)) {
@@ -344,8 +409,13 @@ function MainApp() {
   useEffect(() => {
     const handlePopState = () => {
       const resolved = resolveCurrentRoute();
+      if (resolved.tab === 'midnight' && !isMidnightAgeVerified()) {
+        setAgeGateOpen(true);
+        return;
+      }
       setActiveTabState(resolved.tab);
       setSelectedChannel(resolved.channel);
+      if (resolved.vodId) setSelectedVodId(resolved.vodId);
       if (resolved.openPrivacyModal) {
         setPrivacyModalOpen(true);
       }
@@ -369,8 +439,20 @@ function MainApp() {
       }
     } else if (activeTab === 'home') {
       document.title = 'NeliTv — Tazama Live TV, Azam Sports, Ligi Kuu & Sinema Bure';
+    } else if (activeTab === 'movies') {
+      document.title = 'Movies | NeliTv Streaming';
+    } else if (activeTab === 'series') {
+      document.title = 'Series & K-Dramas | NeliTv Streaming';
+    } else if (activeTab === 'shorts') {
+      document.title = 'Short Dramas | NeliTv Streaming';
+    } else if (activeTab === 'anime') {
+      document.title = 'Anime & Animation | NeliTv Streaming';
+    } else if (activeTab === 'midnight') {
+      document.title = 'Midnight (18+) | NeliTv Streaming';
+    } else if (activeTab === 'vod-watch') {
+      document.title = selectedVodItem ? `${selectedVodItem.title} | NeliTv Streaming` : 'Watch | NeliTv Streaming';
     } else if (activeTab === 'search') {
-      document.title = 'Tafuta Chaneli | NeliTv';
+      document.title = 'Global Search & Live TV | NeliTv';
     } else if (activeTab === 'about') {
       document.title = 'Kuhusu NeliTv | About Us';
     } else if (activeTab === 'dmca') {
@@ -390,7 +472,7 @@ function MainApp() {
     } else if (activeTab === 'neli-ai') {
       document.title = 'NeliTv AI Data Center & Voice API | NeliTv';
     }
-  }, [activeTab, selectedChannel]);
+  }, [activeTab, selectedChannel, selectedVodItem]);
 
   // Isolated full-bleed embed player (no nav, no ads)
   if (activeTab === 'embed-player' && selectedChannel) {
@@ -460,10 +542,40 @@ function MainApp() {
           />
         )}
 
+        {activeTab === 'movies' && (
+          <VodCatalogPage contentType="movie" onSelectItem={handleSelectVodItem} />
+        )}
+
+        {activeTab === 'series' && (
+          <VodCatalogPage contentType="series" onSelectItem={handleSelectVodItem} />
+        )}
+
+        {activeTab === 'shorts' && (
+          <VodCatalogPage contentType="short_drama" onSelectItem={handleSelectVodItem} />
+        )}
+
+        {activeTab === 'anime' && (
+          <VodCatalogPage contentType="anime" onSelectItem={handleSelectVodItem} />
+        )}
+
+        {activeTab === 'midnight' && isMidnightAgeVerified() && (
+          <VodCatalogPage contentType="midnight" onSelectItem={handleSelectVodItem} />
+        )}
+
+        {activeTab === 'vod-watch' && selectedVodId && (
+          <VodWatchPage
+            itemId={selectedVodId}
+            initialItem={selectedVodItem}
+            onBack={handleBackFromVod}
+            onSelectRelated={(next) => handleSelectVodItem(next, vodReturnTab)}
+          />
+        )}
+
         {activeTab === 'search' && (
           <SearchPage
             channels={healthyChannels}
             onSelectChannel={handleSelectChannel}
+            onSelectVodItem={handleSelectVodItem}
           />
         )}
 
@@ -530,7 +642,7 @@ function MainApp() {
       </main>
 
       {/* Clean Footer Navigation for Legal, Privacy & Tools */}
-      {activeTab !== 'watch' && activeTab !== 'api' && activeTab !== 'server' && activeTab !== 'stream-generator' && activeTab !== 'embed' && activeTab !== 'neli-ai' && (
+      {activeTab !== 'watch' && activeTab !== 'vod-watch' && activeTab !== 'api' && activeTab !== 'server' && activeTab !== 'stream-generator' && activeTab !== 'embed' && activeTab !== 'neli-ai' && (
         <footer className="border-t border-white/[0.08] bg-[#090c11] text-slate-400 pb-24 md:pb-8 pt-7 px-4 sm:px-8">
           <div className="max-w-[1680px] mx-auto flex flex-col sm:flex-row items-center justify-between gap-4 text-xs">
             <div className="text-center sm:text-left">
@@ -650,6 +762,28 @@ function MainApp() {
       <PrivacyPolicyModal
         isOpen={isPrivacyModalOpen}
         onClose={() => setPrivacyModalOpen(false)}
+      />
+
+      <AgeGateModal
+        isOpen={ageGateOpen}
+        onConfirm={() => {
+          setMidnightAgeVerified(true);
+          setAgeGateOpen(false);
+          setActiveTabState('midnight');
+          window.scrollTo({ top: 0, behavior: 'auto' });
+          try {
+            window.history.pushState({ tab: 'midnight' }, '', '/midnight');
+          } catch {}
+        }}
+        onCancel={() => {
+          setAgeGateOpen(false);
+          if (activeTab === 'midnight') {
+            setActiveTabState(previousTabBeforeGate);
+            try {
+              window.history.pushState({}, '', previousTabBeforeGate === 'home' ? '/' : `/${previousTabBeforeGate}`);
+            } catch {}
+          }
+        }}
       />
 
       <OfflineIndicator />
