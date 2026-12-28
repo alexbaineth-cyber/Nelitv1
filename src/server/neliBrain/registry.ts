@@ -40,7 +40,8 @@ function getAllLiveChannels(): Array<{
   description: string;
   thumbnailUrl?: string;
 }> {
-  const seen = new Set<string>();
+  const seenIds = new Set<string>();
+  const seenNames = new Set<string>();
   const merged: Array<{
     id: string;
     name: string;
@@ -51,7 +52,8 @@ function getAllLiveChannels(): Array<{
   }> = [];
 
   for (const ch of CHANNELS_DATA) {
-    seen.add(ch.id);
+    seenIds.add(ch.id);
+    seenNames.add(normalizeText(ch.name));
     merged.push({
       id: ch.id,
       name: ch.name,
@@ -62,7 +64,10 @@ function getAllLiveChannels(): Array<{
     });
   }
   for (const live of LIVE_BACKEND_CHANNELS) {
-    if (!seen.has(live.id)) {
+    const normName = normalizeText(live.name);
+    if (!seenIds.has(live.id) && !seenNames.has(normName)) {
+      seenIds.add(live.id);
+      seenNames.add(normName);
       merged.push({
         id: live.id,
         name: live.name,
@@ -126,6 +131,179 @@ function searchLiveChannelsLocal(query: string, limit = 6): BrainContentItem[] {
     }));
 }
 
+const SEARCH_STOP_WORDS = new Set([
+  'the', 'a', 'an', 'and', 'or', 'of', 'in', 'on', 'at', 'to', 'for', 'with', 'by', 'from',
+  'is', 'it', 'this', 'that', 'my', 'me', 'you', 'your', 'i', 'need', 'want', 'give', 'show',
+  'find', 'search', 'play', 'open', 'watch', 'new', 'latest', 'best', 'top', 'good', 'some',
+  'all', 'movie', 'movies', 'film', 'series', 'day', 'days', 'night', 'time', 'life', 'world',
+  'story', 'love', 'man', 'men', 'woman', 'women', 'girl', 'boy', 'one', 'two', 'part',
+  'season', 'episode', 'chapter', 'full', 'hd', 'wa', 'ya', 'za', 'na', 'kwa', 'ni', 'mpya',
+  'filamu', 'tamthilia', 'katuni', 'movie', 'please', 'now',
+]);
+
+function compactAlphaNum(s: string): string {
+  return normalizeText(s).replace(/[\s-]+/g, '');
+}
+
+function escapeRegExp(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function hasWordMatch(haystackNorm: string, token: string): boolean {
+  if (!haystackNorm || !token) return false;
+  if (token.length <= 2) {
+    return new RegExp(`(?:^|\\s)${escapeRegExp(token)}(?:$|\\s)`).test(haystackNorm);
+  }
+  // Strict whole-word match (allow simple trailing plural 's' only on words >= 4 chars)
+  const wordRe =
+    token.length >= 4
+      ? new RegExp(`(?:^|[\\s-])${escapeRegExp(token)}s?(?:$|[\\s-])`)
+      : new RegExp(`(?:^|[\\s-])${escapeRegExp(token)}(?:$|[\\s-])`);
+  return wordRe.test(haystackNorm);
+}
+
+function tokenizeQueryWords(qNorm: string): string[] {
+  return qNorm
+    .replace(/-/g, ' ')
+    .split(/\s+/)
+    .map((t) => t.trim())
+    .filter((t) => t.length >= 2);
+}
+
+function matchesGenreStrict(genreStr: string, contentType: string, genreNorm: string): boolean {
+  if (!genreNorm) return true;
+  if (genreNorm === 'animation' || genreNorm === 'anime' || genreNorm === 'cartoon' || genreNorm === 'katuni') {
+    return (
+      contentType === 'anime' ||
+      /\b(animation|animated|anime|cartoon)\b/.test(genreStr)
+    );
+  }
+  return new RegExp(`\\b${escapeRegExp(genreNorm)}\\b`).test(genreStr);
+}
+
+function computeTitleRelevanceScore(
+  qNorm: string,
+  titleNorm: string,
+  origNorm: string,
+  requireStrongMatch: boolean
+): number {
+  if (!qNorm) return 10;
+
+  const qCompact = compactAlphaNum(qNorm);
+  const titleCompact = compactAlphaNum(titleNorm);
+  const origCompact = compactAlphaNum(origNorm);
+
+  // 1. Exact title or exact compact match (e.g. "spider-man" === "spiderman")
+  if (titleNorm === qNorm || origNorm === qNorm || titleCompact === qCompact || (origCompact && origCompact === qCompact)) {
+    return 120;
+  }
+
+  // 2. Full query phrase as a clean word-boundary substring inside title
+  if (qNorm.length >= 3) {
+    const phraseRe = new RegExp(`(?:^|\\s)${escapeRegExp(qNorm)}(?:$|\\s)`);
+    if (phraseRe.test(titleNorm) || (origNorm && phraseRe.test(origNorm))) {
+      return 100;
+    }
+    if (qCompact.length >= 5 && (titleCompact.includes(qCompact) || (origCompact && origCompact.includes(qCompact)))) {
+      return 92;
+    }
+  }
+
+  // 3. Token-level word-boundary scoring with stopword & weak-token protection
+  const allTokens = tokenizeQueryWords(qNorm);
+  const significantTokens = allTokens.filter((t) => !SEARCH_STOP_WORDS.has(t));
+  const tokensToUse = significantTokens.length > 0 ? significantTokens : allTokens;
+
+  if (tokensToUse.length === 0) return 0;
+
+  // Check if the query merges adjacent tokens in title or vice versa ("dooms day" <-> "doomsday", "spider man" <-> "spiderman")
+  const titleSpaced = titleNorm.replace(/-/g, ' ');
+  const origSpaced = origNorm.replace(/-/g, ' ');
+
+  let matchedTokens = 0;
+  let strongMatched = 0;
+  let matchedChars = 0;
+  let totalChars = 0;
+
+  // Primary anchor token = longest non-stopword token (e.g. "spider", "avengers", "doomsday")
+  const anchor = [...tokensToUse].sort((a, b) => b.length - a.length)[0];
+  let anchorMatched = false;
+
+  for (const tok of tokensToUse) {
+    totalChars += tok.length;
+    const hitTitle =
+      hasWordMatch(titleSpaced, tok) ||
+      hasWordMatch(origSpaced, tok);
+
+    if (hitTitle) {
+      matchedTokens++;
+      matchedChars += tok.length;
+      if (!SEARCH_STOP_WORDS.has(tok)) strongMatched++;
+      if (tok === anchor) anchorMatched = true;
+    }
+  }
+
+  // Also test joined bigrams for compounds like "dooms day" -> "doomsday" or "spider man" -> "spiderman"
+  if (!anchorMatched && allTokens.length >= 2) {
+    for (let i = 0; i < allTokens.length - 1; i++) {
+      const pair = allTokens[i] + allTokens[i + 1];
+      if (pair.length >= 6 && (titleCompact.includes(pair) || (origCompact && origCompact.includes(pair)))) {
+        matchedTokens += 2;
+        strongMatched += 1;
+        matchedChars += pair.length;
+        anchorMatched = true;
+        break;
+      }
+    }
+  }
+
+  // Single-token query
+  if (tokensToUse.length === 1) {
+    if (matchedTokens === 1) return requireStrongMatch ? 82 : 76;
+    // Allow high fuzzy similarity ONLY for single-word queries >= 5 chars (typos like "avngers")
+    if (qCompact.length >= 5) {
+      const titleWords = titleSpaced.split(/\s+/).filter((w) => w.length >= 4);
+      let bestSim = fuzzySimilarity(qCompact, titleCompact);
+      for (const w of titleWords) {
+        bestSim = Math.max(bestSim, fuzzySimilarity(qCompact, w));
+      }
+      if (bestSim >= 0.84) return Math.round(bestSim * 78);
+    }
+    return 0;
+  }
+
+  // Multi-word query: NEVER match solely on weak/generic words like "day", "days", "brand", "new"!
+  if (strongMatched === 0) return 0;
+
+  const tokenRatio = Math.min(1, matchedTokens / tokensToUse.length);
+  const charRatio = Math.min(1, matchedChars / Math.max(1, totalChars));
+
+  // If the anchor token (e.g. "avengers", "spider") didn't match at all, reject!
+  if (!anchorMatched && tokenRatio < 0.75) return 0;
+
+  // Strict threshold for direct PLAY or multi-word queries
+  if (requireStrongMatch) {
+    if (tokenRatio < 0.65 && charRatio < 0.65) return 0;
+  } else {
+    if (tokenRatio < 0.5 && !anchorMatched) return 0;
+    if (tokenRatio < 0.45 && charRatio < 0.45) return 0;
+  }
+
+  return Math.round(tokenRatio * 68 + (anchorMatched ? 16 : 0) + charRatio * 10);
+}
+
+function dedupeBrainItems(items: BrainContentItem[]): BrainContentItem[] {
+  const seen = new Set<string>();
+  const out: BrainContentItem[] = [];
+  for (const item of items) {
+    const key = `${compactAlphaNum(item.title)}|${item.year || ''}|${item.contentType}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(item);
+  }
+  return out;
+}
+
 async function searchVodCatalogReal(opts: {
   query?: string;
   contentType?: 'all' | 'movie' | 'series' | 'short_drama' | 'anime' | 'adult';
@@ -134,12 +312,14 @@ async function searchVodCatalogReal(opts: {
   sortBy?: 'latest' | 'popular' | 'rating';
   limit?: number;
   allowAdult?: boolean;
+  strictMatch?: boolean;
 }): Promise<BrainContentItem[]> {
-  const limit = opts.limit ?? 8;
+  const limit = Math.max(1, Math.min(20, opts.limit ?? 8));
   const qNorm = normalizeText(opts.query || '');
   const genreNorm = normalizeText(opts.genre || '');
   const actorNorm = normalizeText(opts.actor || '');
   const includeAdult = Boolean(opts.allowAdult || opts.contentType === 'adult');
+  const strictMatch = Boolean(opts.strictMatch);
 
   const snap = getCatalogSnapshot();
   const basePool = snap.items.filter((item) => {
@@ -161,42 +341,26 @@ async function searchVodCatalogReal(opts: {
     const castNames = (item.cast || []).map((c) => normalizeText(c.name));
 
     if (genreNorm) {
-      if (genreStr.includes(genreNorm)) score += 45;
-      else if (synNorm.includes(genreNorm)) score += 15;
-      else return 0; // strict genre match when genre is explicitly requested
+      if (matchesGenreStrict(genreStr, item.contentType, genreNorm)) {
+        score += 45;
+      } else {
+        return 0; // strict genre match — never return Action/Reality when user asked for Animation
+      }
     }
 
     if (actorNorm) {
       const castHit = castNames.some(
-        (cn) => cn.includes(actorNorm) || fuzzySimilarity(actorNorm, cn) >= 0.72
+        (cn) => cn.includes(actorNorm) || fuzzySimilarity(actorNorm, cn) >= 0.78
       );
       if (castHit) score += 75;
-      else if (synNorm.includes(actorNorm) || titleNorm.includes(actorNorm)) score += 28;
+      else if (hasWordMatch(synNorm, actorNorm) || hasWordMatch(titleNorm, actorNorm)) score += 28;
       else return 0;
     }
 
     if (qNorm) {
-      if (titleNorm === qNorm || origNorm === qNorm) score += 100;
-      else if (titleNorm.includes(qNorm) || origNorm.includes(qNorm)) score += 80;
-      else {
-        const qTokens = qNorm.split(/\s+/).filter((t) => t.length >= 2);
-        let hits = 0;
-        for (const tok of qTokens) {
-          if (titleNorm.includes(tok) || origNorm.includes(tok)) hits += 2;
-          else if (genreStr.includes(tok)) hits += 1;
-          else if (castNames.some((c) => c.includes(tok))) hits += 1.5;
-          else if (synNorm.includes(tok)) hits += 0.5;
-        }
-        if (hits > 0) score += Math.round((hits / Math.max(qTokens.length, 1)) * 45);
-        else {
-          const sim = Math.max(
-            fuzzySimilarity(qNorm, titleNorm),
-            origNorm ? fuzzySimilarity(qNorm, origNorm) : 0
-          );
-          if (sim >= 0.62) score += Math.round(sim * 60);
-        }
-      }
-      if (score === 0) return 0;
+      const titleScore = computeTitleRelevanceScore(qNorm, titleNorm, origNorm, strictMatch);
+      if (titleScore === 0) return 0;
+      score += titleScore;
     }
 
     if (!qNorm && !genreNorm && !actorNorm) {
@@ -209,13 +373,13 @@ async function searchVodCatalogReal(opts: {
       score += Math.min(25, Math.max(0, yearNum - 2005));
       if (item.updatedAt) score += 4;
     } else if (opts.sortBy === 'rating' || !opts.sortBy) {
-      score += (item.rating || 0) * 1.8;
+      score += (item.rating || 0) * 1.4;
     }
     if (item.posterUrl) score += 3;
     return score;
   };
 
-  let scored = basePool
+  let scoredItems = basePool
     .map((item) => ({ item, score: scoreItem(item) }))
     .filter((x) => x.score > 0)
     .sort((a, b) => {
@@ -226,19 +390,19 @@ async function searchVodCatalogReal(opts: {
       }
       return b.score - a.score;
     })
-    .slice(0, limit)
     .map((x) => vodToBrainItem(x.item));
 
-  // If query gave few hits locally, try live Worker edge search (still 100% local app backend — no AI API)
-  if (qNorm && scored.length < 3 && !actorNorm) {
+  let scored = dedupeBrainItems(scoredItems).slice(0, limit);
+
+  // If query gave few hits locally, try live Worker edge search — AND apply the EXACT same strict filter!
+  if (qNorm && scored.length < Math.min(3, limit) && !actorNorm) {
     try {
       const edgeItems = await Promise.race([
         searchWorkerEdge(opts.query || qNorm),
         new Promise<VodItem[]>((resolve) => setTimeout(() => resolve([]), 3500)),
       ]);
-      const existingIds = new Set(scored.map((s) => s.id));
+      const extraCandidates: Array<{ item: BrainContentItem; score: number }> = [];
       for (const item of edgeItems) {
-        if (existingIds.has(item.id)) continue;
         const isAdultItem = Boolean(item.isAdult || item.ageRating === '18+');
         if (!includeAdult && isAdultItem) continue;
         if (opts.contentType === 'adult' && !isAdultItem) continue;
@@ -250,52 +414,62 @@ async function searchVodCatalogReal(opts: {
         ) {
           continue;
         }
-        if (genreNorm) {
-          const gStr = normalizeText([...(item.genres || []), item.genre || ''].join(' '));
-          if (!gStr.includes(genreNorm)) continue;
+        const s = scoreItem(item);
+        if (s > 0) {
+          extraCandidates.push({ item: vodToBrainItem(item), score: s });
         }
-        scored.push(vodToBrainItem(item));
-        existingIds.add(item.id);
-        if (scored.length >= limit) break;
       }
+      extraCandidates.sort((a, b) => b.score - a.score);
+      scored = dedupeBrainItems([...scored, ...extraCandidates.map((x) => x.item)]).slice(0, limit);
     } catch {
       // Keep local hits cleanly
     }
   }
 
-  // Also check cached Firebase items if available
+  // Also check cached Firebase items with the SAME strict genre/title match
   if (scored.length < limit) {
     const fbPool = [
       ...neliAiKnowledge.getMovies(),
       ...neliAiKnowledge.getSeries(),
     ];
-    const existingIds = new Set(scored.map((s) => s.id));
+    const fbCandidates: Array<{ item: BrainContentItem; score: number }> = [];
     for (const fb of fbPool) {
-      if (existingIds.has(fb.id)) continue;
       const mappedType = fb.type === 'series' ? 'series' : 'movie';
       if (opts.contentType && opts.contentType !== 'all' && mappedType !== opts.contentType) continue;
       const fbTitle = normalizeText(fb.title);
       const fbGenres = normalizeText((fb.genres || []).join(' '));
-      if (genreNorm && !fbGenres.includes(genreNorm)) continue;
-      if (qNorm && !fbTitle.includes(qNorm) && !fbGenres.includes(qNorm)) continue;
-      scored.push({
-        id: fb.id,
-        contentType: mappedType,
-        title: fb.title,
-        subtitle: [fb.year, fb.genres?.slice(0, 2).join(' · ')].filter(Boolean).join(' · '),
-        posterUrl: fb.posterPath,
-        genres: fb.genres,
-        year: fb.year ? String(fb.year) : undefined,
-        rating: fb.rating || undefined,
-        route: `/vod/${encodeURIComponent(fb.id)}`,
-        source: 'firebase',
+      if (genreNorm && !matchesGenreStrict(fbGenres, mappedType, genreNorm)) continue;
+      let s = 10;
+      if (qNorm) {
+        s = computeTitleRelevanceScore(qNorm, fbTitle, '', strictMatch);
+        if (s === 0) continue;
+      }
+      if (opts.sortBy === 'latest' && fb.year) {
+        s += Math.min(25, Math.max(0, Number(fb.year) - 2005));
+      } else {
+        s += (fb.rating || 0) * 1.4;
+      }
+      fbCandidates.push({
+        score: s,
+        item: {
+          id: fb.id,
+          contentType: mappedType,
+          title: fb.title,
+          subtitle: [fb.year, fb.genres?.slice(0, 2).join(' · ')].filter(Boolean).join(' · '),
+          posterUrl: fb.posterPath,
+          genres: fb.genres,
+          year: fb.year ? String(fb.year) : undefined,
+          rating: fb.rating || undefined,
+          route: `/vod/${encodeURIComponent(fb.id)}`,
+          source: 'firebase',
+        },
       });
-      existingIds.add(fb.id);
-      if (scored.length >= limit) break;
     }
+    fbCandidates.sort((a, b) => b.score - a.score);
+    scored = dedupeBrainItems([...scored, ...fbCandidates.map((x) => x.item)]).slice(0, limit);
   }
 
-  return scored.slice(0, limit);
+  return dedupeBrainItems(scored).slice(0, limit);
 }
 
 // ── Parameter Validator (NO eval / NO Function) ─────────────────────────────
@@ -606,16 +780,18 @@ const COMMAND_DEFINITIONS: CommandDefinition[] = [
       { name: 'query', type: 'string', required: false, maxLength: 120, description: 'Search keyword or title.' },
       { name: 'genre', type: 'string', required: false, maxLength: 40, description: 'Optional genre filter.' },
       { name: 'sortBy', type: 'enum', enumValues: ['latest', 'popular', 'rating'], required: false, description: 'Optional sort order.' },
+      { name: 'limit', type: 'number', required: false, min: 1, max: 20, description: 'Optional max results count.' },
     ],
     examples: ['Tafuta Spider-Man', 'Search Batman'],
     execute: async (params, ctx, opts) => {
       const query = String(params.query || '');
       const genre = params.genre ? String(params.genre) : undefined;
       const sortBy = params.sortBy as 'latest' | 'popular' | 'rating' | undefined;
+      const limit = typeof params.limit === 'number' ? params.limit : 8;
       const qLower = query.toLowerCase();
       const wantsAdult = /\b(adult|18\+|midnight|wakubwa|xxx)\b/i.test(qLower);
       const wantsShort = /\b(short\s*drama|short\s*tv|shorts?)\b/i.test(qLower);
-      const wantsAnime = /\b(anime|katuni|animation)\b/i.test(qLower);
+      const wantsAnime = /\b(anime|katuni|animations?|cartoons?)\b/i.test(qLower);
       const inferredType = wantsAdult
         ? 'adult'
         : wantsShort
@@ -630,12 +806,12 @@ const COMMAND_DEFINITIONS: CommandDefinition[] = [
           contentType: inferredType,
           genre,
           sortBy,
-          limit: 8,
+          limit,
           allowAdult: wantsAdult && Boolean(opts?.ageVerified || wantsAdult),
         }),
         Promise.resolve(query && !wantsAdult ? searchLiveChannelsLocal(query, 3) : []),
       ]);
-      const combined = [...liveHits, ...vodHits].slice(0, 10);
+      const combined = dedupeBrainItems([...liveHits, ...vodHits]).slice(0, limit);
       ctx.lastSearchQuery = query || genre || null;
       ctx.lastSearchContentType = 'all';
       ctx.lastSearchGenre = genre || null;
@@ -677,19 +853,21 @@ const COMMAND_DEFINITIONS: CommandDefinition[] = [
       { name: 'query', type: 'string', required: false, maxLength: 120, description: 'Movie title keyword.' },
       { name: 'genre', type: 'string', required: false, maxLength: 40, description: 'Movie genre (e.g. action, comedy).' },
       { name: 'sortBy', type: 'enum', enumValues: ['latest', 'popular', 'rating'], required: false, description: 'Sort order.' },
+      { name: 'limit', type: 'number', required: false, min: 1, max: 20, description: 'Optional max results count.' },
     ],
     examples: ['Nataka kuangalia action movies', 'Movie za comedy'],
     execute: async (params, ctx) => {
       const query = params.query ? String(params.query) : undefined;
       const genre = params.genre ? String(params.genre) : undefined;
       const sortBy = params.sortBy as 'latest' | 'popular' | 'rating' | undefined;
+      const limit = typeof params.limit === 'number' ? params.limit : 8;
 
       const results = await searchVodCatalogReal({
         contentType: 'movie',
         query,
         genre,
         sortBy,
-        limit: 8,
+        limit,
       });
       ctx.lastSearchQuery = query || genre || null;
       ctx.lastSearchContentType = 'movie';
@@ -735,19 +913,21 @@ const COMMAND_DEFINITIONS: CommandDefinition[] = [
       { name: 'query', type: 'string', required: false, maxLength: 120, description: 'Series title keyword.' },
       { name: 'genre', type: 'string', required: false, maxLength: 40, description: 'Optional genre.' },
       { name: 'sortBy', type: 'enum', enumValues: ['latest', 'popular', 'rating'], required: false, description: 'Sort order.' },
+      { name: 'limit', type: 'number', required: false, min: 1, max: 20, description: 'Optional max results count.' },
     ],
     examples: ['Nipe series mpya', 'Search comedy series'],
     execute: async (params, ctx) => {
       const query = params.query ? String(params.query) : undefined;
       const genre = params.genre ? String(params.genre) : undefined;
       const sortBy = (params.sortBy as 'latest' | 'popular' | 'rating' | undefined) || 'latest';
+      const limit = typeof params.limit === 'number' ? params.limit : 8;
 
       const results = await searchVodCatalogReal({
         contentType: 'series',
         query,
         genre,
         sortBy,
-        limit: 8,
+        limit,
       });
       ctx.lastSearchQuery = query || genre || 'latest series';
       ctx.lastSearchContentType = 'series';
@@ -827,11 +1007,16 @@ const COMMAND_DEFINITIONS: CommandDefinition[] = [
     paramsSchema: [
       { name: 'genre', type: 'string', required: true, maxLength: 40, description: 'Genre name.' },
       { name: 'sortBy', type: 'enum', enumValues: ['latest', 'popular', 'rating'], required: false, description: 'Optional sort order.' },
+      { name: 'limit', type: 'number', required: false, min: 1, max: 20, description: 'Optional max results count.' },
+      { name: 'query', type: 'string', required: false, maxLength: 120, description: 'Optional extra title filter.' },
     ],
-    examples: ['Action', 'Horror', 'Vichekesho'],
+    examples: ['Action', 'Horror', 'Vichekesho', 'I need 5 new animations'],
     execute: async (params, ctx) => {
       const genre = String(params.genre);
-      const results = await searchVodCatalogReal({ genre, sortBy: params.sortBy as 'latest' | undefined, limit: 8 });
+      const sortBy = params.sortBy as 'latest' | 'popular' | 'rating' | undefined;
+      const limit = typeof params.limit === 'number' ? params.limit : 8;
+      const query = params.query ? String(params.query) : undefined;
+      const results = await searchVodCatalogReal({ genre, query, sortBy, limit });
       ctx.lastSearchGenre = genre;
       ctx.lastSearchResults = results;
       if (results[0]) ctx.selectedContent = results[0];
@@ -841,13 +1026,13 @@ const COMMAND_DEFINITIONS: CommandDefinition[] = [
         success: true,
         supportStatus: 'supported',
         messageSw: results.length > 0
-          ? `Nimepata maudhui ${results.length} ya aina ya ${genre}. Ya kwanza ni "${results[0].title}".`
+          ? `Nimepata maudhui ${results.length} ya aina ya ${genre}${sortBy === 'latest' ? ' mapya' : ''}. Ya kwanza ni "${results[0].title}".`
           : `Sijapata maudhui ya aina ya ${genre} kwa sasa.`,
         messageEn: results.length > 0
-          ? `Found ${results.length} ${genre} title(s). Top match: "${results[0].title}".`
+          ? `Found ${results.length} ${sortBy === 'latest' ? 'new ' : ''}${genre} title(s). Top match: "${results[0].title}".`
           : `No ${genre} titles found right now.`,
-        data: { results, totalFound: results.length },
-        clientAction: { type: 'SEARCH', tab: 'search', route: `/search?q=${encodeURIComponent(genre)}`, query: genre, scope: 'all', genre },
+        data: { results, totalFound: results.length, selectedItem: results[0] },
+        clientAction: { type: 'SEARCH', tab: 'search', route: `/search?q=${encodeURIComponent(genre)}`, query: genre, scope: 'all', genre, sortBy },
       };
     },
   },
@@ -1084,7 +1269,7 @@ const COMMAND_DEFINITIONS: CommandDefinition[] = [
         };
       }
 
-      const vodHits = await searchVodCatalogReal({ query, limit: 6 });
+      const vodHits = await searchVodCatalogReal({ query, limit: 6, strictMatch: true });
       if (vodHits.length > 0) {
         ctx.lastSearchResults = vodHits;
         ctx.selectedContent = vodHits[0];
@@ -1103,9 +1288,10 @@ const COMMAND_DEFINITIONS: CommandDefinition[] = [
         executed: true,
         success: false,
         supportStatus: 'supported',
-        messageSw: `Sijapata "${query}" ya kucheza.`,
-        messageEn: `I couldn't find "${query}" to play.`,
-        error: 'No matching content found.',
+        messageSw: `Sijapata "${query}" kwenye katalogi ya sasa. Jaribu jina kamili au tafuta kitu kingine.`,
+        messageEn: `I couldn't find "${query}" in the current catalog. Try a different title or check spelling.`,
+        error: 'No high-confidence matching content found.',
+        data: { results: [], totalFound: 0 },
         clientAction: { type: 'NONE' },
       };
     },
@@ -1675,6 +1861,60 @@ const COMMAND_DEFINITIONS: CommandDefinition[] = [
         supportStatus: 'supported',
         messageSw: 'NeliTv ina Live TV, Movies, Series, Short Dramas, Anime, na Search ya haraka yenye shortcuts za YouTube player.',
         messageEn: 'NeliTv includes Live TV, Movies, Series, Short Dramas, Anime, and fast global search with a YouTube-style player.',
+        clientAction: { type: 'NONE' },
+      };
+    },
+  },
+  {
+    id: 'general.greeting',
+    name: 'GREETING',
+    intent: 'GREETING',
+    category: 'general',
+    description: 'Respond warmly to greetings, thanks, acknowledgments, and small talk without running a movie search.',
+    supportStatus: 'supported',
+    permission: 'public',
+    paramsSchema: [
+      { name: 'greeting', type: 'string', required: false, maxLength: 60, description: 'Normalized greeting phrase.' },
+    ],
+    examples: ['Hello', 'Hi', 'Habari', 'Mambo', 'Asante'],
+    execute: async (params) => {
+      const g = String(params.greeting || '').toLowerCase();
+      if (/\b(thanks?|thank you|asante|shukran)\b/.test(g)) {
+        return {
+          executed: true,
+          success: true,
+          supportStatus: 'supported',
+          messageSw: 'Karibu sana! Unahitaji nikufungulie movie, series, au channel gani nyingine?',
+          messageEn: 'You’re welcome! What movie, series, or live channel would you like next?',
+          clientAction: { type: 'NONE' },
+        };
+      }
+      if (/\b(bye|goodbye|see you|kwaheri|baadaye)\b/.test(g)) {
+        return {
+          executed: true,
+          success: true,
+          supportStatus: 'supported',
+          messageSw: 'Kwaheri! Karibu tena muda wowote kwenye NeliTv.',
+          messageEn: 'Goodbye! Come back anytime on NeliTv.',
+          clientAction: { type: 'NONE' },
+        };
+      }
+      if (/^(ok|okay|sawa|poa|fresh|cool|nice|great|awesome|perfect)$/.test(g.trim())) {
+        return {
+          executed: true,
+          success: true,
+          supportStatus: 'supported',
+          messageSw: 'Sawa kabisa! Nambie amri inayofuata — mfano: "open azam one", "search spider-man", au "i need 5 new animations".',
+          messageEn: 'Got it! Tell me your next command — e.g. "open azam one", "search spider-man", or "i need 5 new animations".',
+          clientAction: { type: 'NONE' },
+        };
+      }
+      return {
+        executed: true,
+        success: true,
+        supportStatus: 'supported',
+        messageSw: 'Habari! Mimi ni Neli Brain. Naweza kukufungulia Live TV (mfano "open azam one"), kutafuta filamu, series, katuni, au kusogeza video (mfano "seek to 60%"). Nikusaidie nini leo?',
+        messageEn: 'Hello! I’m Neli Brain. I can open Live TV (e.g. "open azam one"), find movies, series, or animations (e.g. "i need 5 new animations"), and control playback (e.g. "seek to 60%"). How can I help?',
         clientAction: { type: 'NONE' },
       };
     },

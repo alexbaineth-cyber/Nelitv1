@@ -56,7 +56,7 @@ export const GENRE_MAP: Array<{ canonical: string; aliases: string[] }> = [
   { canonical: 'thriller', aliases: ['thriller', 'suspense', 'kusisimua', 'misisimko'] },
   { canonical: 'drama', aliases: ['drama', 'maigizo', 'tamthilia nzuri', 'emotional'] },
   { canonical: 'sci-fi', aliases: ['sci-fi', 'scifi', 'science fiction', 'sayansi', 'anga', 'robots', 'alien'] },
-  { canonical: 'animation', aliases: ['animation', 'animated', 'anime', 'katuni', 'cartoon', 'watoto', 'kids'] },
+  { canonical: 'animation', aliases: ['animation', 'animations', 'animated', 'anime', 'katuni', 'cartoon', 'cartoons'] },
   { canonical: 'crime', aliases: ['crime', 'uhalifu', 'polisi', 'mafia', 'gangster', 'detective'] },
   { canonical: 'adventure', aliases: ['adventure', 'matukio', 'safari'] },
   { canonical: 'family', aliases: ['family', 'familia', 'watoto'] },
@@ -89,6 +89,12 @@ const FUZZY_VOCAB: Record<string, string> = {
   epsode: 'episode',
   spderman: 'spider-man',
   spidermn: 'spider-man',
+  spiderman: 'spider-man',
+  sppiderman: 'spider-man',
+  animatons: 'animations',
+  animaton: 'animation',
+  avngers: 'avengers',
+  avnger: 'avengers',
   chanel: 'channel',
   chaneli: 'channel',
   fungu: 'fungua',
@@ -133,6 +139,7 @@ function applyFuzzyTokenCorrection(text: string): {
             'funga', 'zima', 'washa', 'toka', 'rudi', 'acha', 'maliza', 'weka', 'nenda', 'sogeza', 'peleka',
             'ruka', 'shuka', 'panda', 'simama', 'tafuta', 'chagua', 'onyesha', 'punguza', 'ongeza', 'nyumbani',
             'cheza', 'futa', 'fungua',
+            'hello', 'habari', 'mambo', 'niaje', 'asante', 'thanks', 'brand', 'need', 'want', 'days', 'good',
           ].includes(tok)) {
             return tok;
           }
@@ -292,9 +299,35 @@ function extractSeekTarget(
   return null;
 }
 
+function extractRequestedLimit(text: string): number | null {
+  // Match count before category words: "5 animations", "top 5 movies", "3 new series"
+  const beforeCat = text.match(
+    /\b(?:top\s+)?(\d{1,2})\s+(?:new|latest|recent|best|good|top|popular|action|comedy|horror|romance|drama|crime|thriller|sci-fi|fantasy|mystery|family|adventure|documentary|movie|movies|muvi|filamu|film|films|series|tamthilia|tv show|tv shows|short|shorts|short drama|anime|animation|animations|animated|cartoon|cartoons|katuni)\b/i
+  );
+  if (beforeCat) {
+    const n = parseInt(beforeCat[1], 10);
+    if (n >= 1 && n <= 20) return n;
+  }
+  // Match category before count (Swahili): "filamu 5", "katuni 3", "movie 5 mpya"
+  const afterCat = text.match(
+    /\b(?:movie|movies|muvi|filamu|film|films|series|tamthilia|short|shorts|anime|animation|animations|cartoon|cartoons|katuni)\s+(\d{1,2})\b/i
+  );
+  if (afterCat) {
+    const n = parseInt(afterCat[1], 10);
+    if (n >= 1 && n <= 20) return n;
+  }
+  return null;
+}
+
 function extractSearchQuery(text: string, genre: string | null): string {
   let q = text
-    .replace(/\b(fungua|open|play|cheza|watch|tazama|angalia|kuangalia|nataka|natafuta|tafuta|search|find|nipe|give me|show me|show|nionyeshe|nipendekezee|recommend|recommendations|suggest|niwekee|weka|please|tafadhali|naomba|want to|want|looking for|movie|movies|muvi|filamu|film|films|series|tamthilia|tv show|tv shows|short|shorts|short tv|short drama|anime|channel|chaneli|kituo|live tv|actor|muigizaji|msanii|starring|cast|wa|ya|za|zenye|mpya|latest|new|recent|best|top|bora|nzuri|vizuri|zote|all|some|any|the|a|an|for|me|in|on|about|kuhusu|na|au|of|like|by)\b/gi, ' ')
+    // Strip trailing redundant playback phrases: "... and play", "... play it", "... please", "... now"
+    .replace(/\s+(?:and|then|kisha|halafu|na)\s+(?:play|watch|open|show|cheza|fungua)(?:\s+(?:it|this|that|now|hii))?\s*$/i, ' ')
+    .replace(/\s+(?:play\s+it|watch\s+it|right\s+now|now|please|tafadhali)\s*$/i, ' ')
+    // Strip count expressions paired with category words ("5 animations", "top 10 movies") without eating sequel numbers ("Spider-Man 2")
+    .replace(/\btop\s+\d{1,2}\b/gi, ' ')
+    .replace(/\b\d{1,2}\s+(?=(?:new|latest|recent|best|good|popular|action|comedy|horror|romance|drama|crime|thriller|sci-fi|fantasy|mystery|family|adventure|documentary|movie|movies|muvi|filamu|film|films|series|tamthilia|short|shorts|anime|animation|animations|animated|cartoon|cartoons|katuni)\b)/gi, ' ')
+    .replace(/\b(fungua|open|play|cheza|watch|tazama|angalia|kuangalia|nataka|natafuta|tafuta|search|find|nipe|give me|give|show me|show|nionyeshe|nipendekezee|recommend|recommendations|suggest|list|niwekee|weka|please|tafadhali|naomba|want to|want|need|i need|i want|looking for|movie|movies|muvi|filamu|film|films|series|tamthilia|tv show|tv shows|short|shorts|short tv|short drama|anime|animation|animations|animated|cartoon|cartoons|katuni|channel|chaneli|kituo|live tv|actor|muigizaji|msanii|starring|cast|wa|ya|za|zenye|mpya|latest|new|recent|best|top|bora|nzuri|vizuri|zote|all|some|any|the|a|an|i|me|my|for|in|on|about|kuhusu|na|au|of|like|by|and|it|this|that|to|get|fetch|bring)\b/gi, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 
@@ -309,6 +342,11 @@ function extractSearchQuery(text: string, genre: string | null): string {
     }
     q = q.replace(/\s+/g, ' ').trim();
   }
+  // Remove stray standalone numbers left only if a category word was present and it's just a lone count
+  if (genre && /^\d{1,2}$/.test(q)) {
+    q = '';
+  }
+  // Normalize "dooms day" -> "doomsday" and "spider man" consistency handled by compact matching in registry.ts
   return q;
 }
 
@@ -333,11 +371,12 @@ export function analyzeInput(
   const ordinal = extractOrdinal(text);
   const episodeNumber = extractEpisodeNumber(text);
   const seconds = extractSeconds(text);
+  const requestedLimit = extractRequestedLimit(text);
   const wantsLatest = /\b(mpya|latest|new|recent|hivi karibuni|za sasa|trending)\b/i.test(text);
   const wantsMovies = /\b(movie|movies|muvi|filamu|film|films|cinema|sinema)\b/i.test(text) && !/\bsinema zetu\b/i.test(text);
   const wantsSeries = /\b(series|tamthilia|tv show|tv shows|k-drama|kdrama|seasons?)\b/i.test(text);
   const wantsShorts = /\b(short tv|shorts|short drama|short dramas|drama fupi|tamthilia fupi)\b/i.test(text);
-  const wantsAnime = /\b(anime|animation|katuni|cartoon)\b/i.test(text);
+  const wantsAnime = /\b(anime|animations?|animated|katuni|cartoons?)\b/i.test(text);
   const wantsMidnight = /\b(midnight|18\+|adult|wakubwa)\b/i.test(text);
   const wantsLiveTv = /\b(live tv|live|vituo|channels|chaneli za live|tv ya moja kwa moja|moja kwa moja)\b/i.test(text);
   const wantsChannel = /\b(channel|chaneli|kituo|azam|sinema zetu|wasafi|eatv|itv|zbc|utv|crown|nickelodeon|baby shark|catholic tv|tom and jerry|tiny pop|pop animation)\b/i.test(text);
@@ -353,13 +392,25 @@ export function analyzeInput(
     ambiguous: false,
   };
 
+  // 0. GREETINGS & SMALL TALK (must precede fallback content search!)
+  if (
+    /^(?:hi+|hello+|hey+|helo+|hullo+|yo+|sup|wassup|greetings?|good\s+(?:morning|afternoon|evening|night)|habari(?:\s+zako|\s+ya\s+leo|\s+g\w*)?|mambo(?:\s+vipi|\s+poa)?|niaje|salamu|hujambo|hamjambo|shikamoo|vipi|oy+|salama|uko\s+poa|how\s+are\s+you|how\s+r\s+u|whats?\s+up|what's\s+up|thank\s*you|thanks?|asante(?:\s+sana)?|shukran|bye+|goodbye|see\s+you|kwaheri|baadaye|ok|okay|sawa|poa|fresh|cool|nice|great|awesome|perfect|neli|nelitv|neli\s*tv|neli\s*brain)(?:[\s!.?]+(?:neli|nelitv|neli\s*tv|bro|boss|rafiki|my\s+friend))?$/i.test(normalized)
+  ) {
+    return {
+      ...base,
+      intent: 'GREETING',
+      confidence: 0.99,
+      entities: { greeting: normalized },
+    };
+  }
+
   // Empty / wake-only input
   if (!text) {
     return {
       ...base,
-      intent: 'HELP',
-      confidence: 0.9,
-      entities: {},
+      intent: 'GREETING',
+      confidence: 0.95,
+      entities: { greeting: normalized || 'hello' },
     };
   }
 
@@ -1116,8 +1167,23 @@ export function analyzeInput(
     }
   }
 
-  // 14. DISCOVERY: SERIES ("Nipe series mpya", "latest series", "comedy series")
-  if (wantsSeries && (genre || wantsLatest || queryCandidate)) {
+  // 14. DISCOVERY: ANIMATION / ANIME ("i need new 5 animations", "latest anime", "katuni mpya")
+  if (wantsAnime && (wantsLatest || requestedLimit !== null || queryCandidate || /\b(need|want|give|show|find|search|tafuta|nipe|nataka|recommend|suggest|list)\b/i.test(text))) {
+    return {
+      ...base,
+      intent: 'SEARCH_GENRE',
+      confidence: 0.95,
+      entities: {
+        genre: 'animation',
+        ...(wantsLatest ? { sortBy: 'latest' } : {}),
+        ...(requestedLimit !== null ? { limit: requestedLimit } : {}),
+        ...(queryCandidate ? { query: queryCandidate } : {}),
+      },
+    };
+  }
+
+  // 15. DISCOVERY: SERIES ("Nipe series mpya", "latest series", "comedy series")
+  if (wantsSeries && (genre || wantsLatest || requestedLimit !== null || queryCandidate)) {
     return {
       ...base,
       intent: 'SEARCH_SERIES',
@@ -1127,12 +1193,13 @@ export function analyzeInput(
         ...(genre ? { genre } : {}),
         ...(queryCandidate ? { query: queryCandidate } : {}),
         ...(wantsLatest ? { sortBy: 'latest' } : {}),
+        ...(requestedLimit !== null ? { limit: requestedLimit } : {}),
       },
     };
   }
 
-  // 15. DISCOVERY: MOVIES ("Nataka kuangalia action movies", "movie za action", "latest horror movie")
-  if (wantsMovies && (genre || wantsLatest || queryCandidate)) {
+  // 16. DISCOVERY: MOVIES ("Nataka kuangalia action movies", "movie za action", "latest horror movie")
+  if (wantsMovies && (genre || wantsLatest || requestedLimit !== null || queryCandidate)) {
     return {
       ...base,
       intent: 'SEARCH_MOVIE',
@@ -1142,32 +1209,37 @@ export function analyzeInput(
         ...(genre ? { genre } : {}),
         ...(queryCandidate ? { query: queryCandidate } : {}),
         ...(wantsLatest ? { sortBy: 'latest' } : {}),
+        ...(requestedLimit !== null ? { limit: requestedLimit } : {}),
       },
     };
   }
 
-  // 16. DISCOVERY: GENRE ONLY (e.g. "action", "movie za mapigano" after stripping)
+  // 17. DISCOVERY: GENRE ONLY (e.g. "action", "movie za mapigano" after stripping)
   if (genre && !queryCandidate) {
     return {
       ...base,
       intent: 'SEARCH_GENRE',
-      confidence: 0.9,
-      entities: { genre, ...(wantsLatest ? { sortBy: 'latest' } : {}) },
+      confidence: 0.92,
+      entities: {
+        genre,
+        ...(wantsLatest ? { sortBy: 'latest' } : {}),
+        ...(requestedLimit !== null ? { limit: requestedLimit } : {}),
+      },
     };
   }
 
-  // 17. DIRECT PLAY BY TITLE ("Play Spider-Man", "Cheza Sinema Zetu")
+  // 18. DIRECT PLAY BY TITLE ("Play Spider-Man", "Cheza Sinema Zetu")
   if (/\b(play|cheza)\b/i.test(text) && queryCandidate) {
     return {
       ...base,
       intent: 'PLAY_CONTENT',
-      confidence: 0.89,
+      confidence: 0.9,
       entities: { query: queryCandidate },
     };
   }
 
-  // 18. GENERAL CONTENT SEARCH ("Tafuta Spider-Man", "Find Batman")
-  if (/\b(tafuta|search|find|nipe|show|angalia|kuangalia|nataka)\b/i.test(text) && queryCandidate) {
+  // 19. GENERAL CONTENT SEARCH ("Tafuta Spider-Man", "Find Batman")
+  if (/\b(tafuta|search|find|nipe|show|angalia|kuangalia|nataka|need|want|give)\b/i.test(text) && queryCandidate) {
     return {
       ...base,
       intent: 'SEARCH_CONTENT',
@@ -1176,11 +1248,12 @@ export function analyzeInput(
         query: queryCandidate,
         ...(genre ? { genre } : {}),
         ...(wantsLatest ? { sortBy: 'latest' } : {}),
+        ...(requestedLimit !== null ? { limit: requestedLimit } : {}),
       },
     };
   }
 
-  // 19. FALLBACK: If non-trivial text looks like a title search, search; otherwise ask clarification
+  // 20. FALLBACK: If non-trivial text looks like a title search, search; otherwise ask clarification
   if (queryCandidate && queryCandidate.length >= 2) {
     return {
       ...base,
