@@ -21,6 +21,7 @@ const ContactPage = lazy(() => import('./pages/ContactPage.tsx').then((m) => ({ 
 const ApiPortalPage = lazy(() => import('./pages/ApiPortalPage.tsx').then((m) => ({ default: m.ApiPortalPage })));
 const EmbedStudioPage = lazy(() => import('./pages/EmbedStudioPage.tsx').then((m) => ({ default: m.EmbedStudioPage })));
 const NeliAiCenterPage = lazy(() => import('./pages/NeliAiCenterPage.tsx').then((m) => ({ default: m.NeliAiCenterPage })));
+const BrainChatPage = lazy(() => import('./pages/BrainChatPage.tsx').then((m) => ({ default: m.BrainChatPage })));
 const VodCatalogPage = lazy(() => import('./pages/VodCatalogPage.tsx').then((m) => ({ default: m.VodCatalogPage })));
 const VodDetailsPage = lazy(() => import('./pages/VodDetailsPage.tsx').then((m) => ({ default: m.VodDetailsPage })));
 const VodWatchPage = lazy(() => import('./pages/VodWatchPage.tsx').then((m) => ({ default: m.VodWatchPage })));
@@ -64,6 +65,7 @@ type ActiveRouteTab =
   | 'stream-generator'
   | 'embed'
   | 'neli-ai'
+  | 'brain-chat'
   | 'download'
   | 'embed-player';
 
@@ -129,6 +131,13 @@ function resolveCurrentRoute(): RouteResolution {
   if (lowerPath === '/server' || lowerPath === '/nelitv-server') return { tab: 'server', channel: null };
   if (lowerPath === '/embed') return { tab: 'embed', channel: null };
   if (lowerPath === '/neli-ai' || queryView === 'neli-ai') return { tab: 'neli-ai', channel: null };
+  if (
+    lowerPath === '/api/brain/chat' ||
+    lowerPath === '/brain-chat' ||
+    queryView === 'brain-chat'
+  ) {
+    return { tab: 'brain-chat', channel: null };
+  }
   if (lowerPath === '/privacy') return { tab: 'home', channel: null, openPrivacyModal: true };
   if (lowerPath === '/premium' || lowerPath === '/vip' || lowerPath === '/subscribe') {
     return { tab: 'home', channel: null, openPaywallModal: true };
@@ -361,6 +370,8 @@ function MainApp() {
           ? '/'
           : nextTab === 'stream-generator'
           ? '/server/stream-generator'
+          : nextTab === 'brain-chat'
+          ? '/api/brain/chat'
           : nextTab === 'watch' && selectedChannel
           ? `/${getChannelRouteSlug(selectedChannel)}`
           : nextTab === 'vod-watch' && selectedVodId
@@ -590,6 +601,8 @@ function MainApp() {
       document.title = 'NeliTv API & SDK | NeliTv';
     } else if (activeTab === 'neli-ai') {
       document.title = 'NeliTv AI Data Center & Voice API | NeliTv';
+    } else if (activeTab === 'brain-chat') {
+      document.title = 'Neli Brain Chat — Admin Console | NeliTv';
     }
   }, [activeTab, selectedChannel, selectedVodItem]);
 
@@ -617,6 +630,19 @@ function MainApp() {
           onClose={() => setPrivacyModalOpen(false)}
         />
       </div>
+    );
+  }
+
+  // Isolated admin Neli Brain Chat testing console (no global nav, no ads, no floating assistant)
+  if (activeTab === 'brain-chat') {
+    return (
+      <Suspense fallback={<div className="min-h-screen bg-[#07080F]" />}>
+        <BrainChatPage
+          channels={healthyChannels}
+          onBack={() => navigateToTab('home')}
+          onNavigateAiCenter={() => navigateToTab('neli-ai')}
+        />
+      </Suspense>
     );
   }
 

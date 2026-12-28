@@ -520,14 +520,23 @@ print("Girl Voice EN:", data["speech_text_en"])`
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={handleLock}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-semibold text-slate-300 hover:text-white transition cursor-pointer"
-          >
-            <LogOut className="w-3.5 h-3.5" />
-            Funga Center
-          </button>
+          <div className="flex items-center gap-2">
+            <a
+              href="/api/brain/chat"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-500 hover:bg-indigo-400 text-xs font-semibold text-white transition cursor-pointer whitespace-nowrap"
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              Open Brain Chat
+            </a>
+            <button
+              type="button"
+              onClick={handleLock}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-semibold text-slate-300 hover:text-white transition cursor-pointer whitespace-nowrap"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              Funga Center
+            </button>
+          </div>
         </div>
 
         {/* Live Data Knowledge Stats */}

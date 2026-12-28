@@ -130,6 +130,9 @@ function applyFuzzyTokenCorrection(text: string): {
             'move', 'left', 'right', 'down', 'load', 'list', 'info', 'save', 'seek', 'skip', 'cast', 'tabs',
             'share', 'close', 'sheet', 'modal', 'press', 'click', 'focus', 'refresh', 'reload', 'filter',
             'scroll', 'channels', 'movies', 'series', 'short', 'shorts', 'anime', 'watch', 'screen', 'sound',
+            'funga', 'zima', 'washa', 'toka', 'rudi', 'acha', 'maliza', 'weka', 'nenda', 'sogeza', 'peleka',
+            'ruka', 'shuka', 'panda', 'simama', 'tafuta', 'chagua', 'onyesha', 'punguza', 'ongeza', 'nyumbani',
+            'cheza', 'futa', 'fungua',
           ].includes(tok)) {
             return tok;
           }
@@ -837,7 +840,11 @@ export function analyzeInput(
       entities: {},
     };
   }
-  if (/^(stop|stop playback|stop video|funga video|maliza|acha kucheza|stop watching)$/i.test(text)) {
+  if (
+    /^(stop|stop playback|stop video|stop player|close|close player|close video|close channel|close movie|close stream|funga|funga video|funga player|funga channel|funga chaneli|funga movie|funga filamu|maliza|acha kucheza|stop watching|exit player|dismiss player)$/i.test(text) ||
+    /\b(close|stop|funga|zima)\s+(?:the\s+)?(?:mini\s*player|player|stream|channel|chaneli|movie|filamu|video|azam\s*\w*|sinema\s*\w*)\b/i.test(text) ||
+    (isPlayerScreen && /^(close|funga|stop|simamisha na funga|toka|dismiss)$/i.test(text))
+  ) {
     return {
       ...base,
       intent: 'STOP_PLAYBACK',

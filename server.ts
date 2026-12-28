@@ -5002,6 +5002,27 @@ async function setupApp() {
       res.status(404).send('Not Found');
     });
 
+    app.get(['/api/brain/chat', '/api/brain/chat/'], async (req: Request, res: Response, next) => {
+      const wantsHtml = (req.headers.accept || '').includes('text/html');
+      if (!wantsHtml) {
+        return res.json({
+          success: true,
+          endpoint: `${PUBLIC_SITE_URL}/api/brain/chat`,
+          method: 'POST',
+          ui: `${PUBLIC_SITE_URL}/api/brain/chat`,
+          description: 'Send POST JSON { message, sessionId, context } to talk to Neli Brain, or open this URL in a browser for the Admin Chat Testing Console.'
+        });
+      }
+      try {
+        const indexPath = path.join(__dirname, 'index.html');
+        let html = fs.readFileSync(indexPath, 'utf-8');
+        html = await vite.transformIndexHtml(req.originalUrl, html);
+        res.status(200).set({ 'Content-Type': 'text/html' }).end(html);
+      } catch (err) {
+        next(err);
+      }
+    });
+
     app.get(['/api', '/api/', '/server', '/server/', '/server/stream-generator', '/server/stream-generator/', '/nelitv-server', '/nelitv-server/'], async (req: Request, res: Response, next) => {
       try {
         const indexPath = path.join(__dirname, 'index.html');
@@ -5016,6 +5037,19 @@ async function setupApp() {
     app.use(vite.middlewares);
   } else {
     const distPath = path.join(__dirname, 'dist');
+    app.get(['/api/brain/chat', '/api/brain/chat/'], (req: Request, res: Response) => {
+      const wantsHtml = (req.headers.accept || '').includes('text/html');
+      if (!wantsHtml) {
+        return res.json({
+          success: true,
+          endpoint: `${PUBLIC_SITE_URL}/api/brain/chat`,
+          method: 'POST',
+          ui: `${PUBLIC_SITE_URL}/api/brain/chat`,
+          description: 'Send POST JSON { message, sessionId, context } to talk to Neli Brain, or open this URL in a browser for the Admin Chat Testing Console.'
+        });
+      }
+      return res.sendFile(path.join(distPath, 'index.html'));
+    });
     app.use(express.static(distPath));
     app.get('*', (_req: Request, res: Response) => {
       res.sendFile(path.join(distPath, 'index.html'));
