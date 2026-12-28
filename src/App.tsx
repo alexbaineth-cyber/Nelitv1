@@ -38,6 +38,9 @@ import { AdsterraGlobalScripts } from './components/AdsterraAds.tsx';
 import { isChannelLocked } from './utils/channelAccess.ts';
 import type { VodEpisode, VodItem } from './types/vod.ts';
 import { isMidnightAgeVerified, setMidnightAgeVerified } from './lib/vodApi.ts';
+import { NeliVoiceAssistant } from './components/NeliVoiceAssistant.tsx';
+import { readContinueWatching, saveContinueWatching } from './utils/neliVoiceBridge.ts';
+import type { BrainContentItem } from './server/neliBrain/types.ts';
 import { Home, Search, Download, User } from 'lucide-react';
 
 type ActiveRouteTab =
@@ -394,6 +397,14 @@ function MainApp() {
     setSelectedVodItem(item);
     setSelectedVodEpisode(episode || item.episodes?.[0] || null);
     setActiveTabState('vod-watch');
+    saveContinueWatching({
+      id: item.id,
+      contentType: item.contentType,
+      title: item.title,
+      episodeId: episode?.id || item.episodes?.[0]?.id,
+      episodeNumber: episode?.episodeNumber || item.episodes?.[0]?.episodeNumber,
+      posterUrl: item.posterUrl || item.backdropUrl,
+    });
     window.scrollTo({ top: 0, behavior: 'auto' });
     try {
       const targetUrl = `/vod/${encodeURIComponent(item.id)}/play`;
@@ -432,6 +443,13 @@ function MainApp() {
     }
     setSelectedChannel(channel);
     setActiveTabState('watch');
+    saveContinueWatching({
+      id: channel.id,
+      contentType: 'channel',
+      title: channel.name,
+      posterUrl: channel.thumbnailUrl,
+      slug: getChannelRouteSlug(channel),
+    });
     window.scrollTo({ top: 0, behavior: 'smooth' });
 
     try {
@@ -442,6 +460,69 @@ function MainApp() {
       }
     } catch {}
   }, [hasActiveSubscription, openPaywall]);
+
+  const handleBrainSearch = useCallback((query: string, scope?: string) => {
+    setActiveTabState('search');
+    window.scrollTo({ top: 0, behavior: 'auto' });
+    try {
+      const params = new URLSearchParams();
+      if (query) params.set('q', query);
+      if (scope && scope !== 'all') params.set('scope', scope);
+      const qs = params.toString();
+      const targetUrl = qs ? `/search?${qs}` : '/search';
+      if (window.location.pathname + window.location.search !== targetUrl) {
+        window.history.pushState({ tab: 'search' }, '', targetUrl);
+      }
+    } catch {}
+  }, []);
+
+  const handleBrainOpenVodItem = useCallback((item: BrainContentItem, autoPlay: boolean) => {
+    setSelectedVodId(item.id);
+    setSelectedVodItem(null);
+    setSelectedVodEpisode(null);
+    const targetTab: ActiveRouteTab = autoPlay ? 'vod-watch' : 'vod-details';
+    setActiveTabState(targetTab);
+    if (autoPlay) {
+      saveContinueWatching({
+        id: item.id,
+        contentType: item.contentType,
+        title: item.title,
+        posterUrl: item.posterUrl,
+      });
+    }
+    window.scrollTo({ top: 0, behavior: 'auto' });
+    try {
+      const targetUrl = autoPlay
+        ? `/vod/${encodeURIComponent(item.id)}/play`
+        : `/vod/${encodeURIComponent(item.id)}`;
+      if (window.location.pathname !== targetUrl) {
+        window.history.pushState({ tab: targetTab, vodId: item.id }, '', targetUrl);
+      }
+    } catch {}
+  }, []);
+
+  const handleBrainContinueWatching = useCallback((item?: BrainContentItem) => {
+    const entry = item || (() => {
+      const recent = readContinueWatching()[0];
+      if (!recent) return undefined;
+      return {
+        id: recent.id,
+        contentType: recent.contentType,
+        title: recent.title,
+        posterUrl: recent.posterUrl,
+        slug: recent.slug,
+        route: recent.contentType === 'channel' ? `/${recent.slug || ''}` : `/vod/${encodeURIComponent(recent.id)}/play`,
+        source: recent.contentType === 'channel' ? 'live_channel' as const : 'vod' as const,
+      };
+    })();
+    if (!entry) return;
+    if (entry.contentType === 'channel') {
+      const ch = healthyChannels.find((c) => c.id === entry.id || getChannelRouteSlug(c) === entry.slug);
+      if (ch) handleSelectChannel(ch);
+      return;
+    }
+    handleBrainOpenVodItem(entry, true);
+  }, [handleBrainOpenVodItem, handleSelectChannel, healthyChannels]);
 
   // Browser back/forward button support
   useEffect(() => {
@@ -854,6 +935,20 @@ function MainApp() {
       />
 
       <OfflineIndicator />
+
+      {activeTab !== 'neli-ai' && (
+        <NeliVoiceAssistant
+          channels={healthyChannels}
+          currentScreen={activeTab}
+          currentChannel={activeTab === 'watch' ? resolvedSelectedChannel : null}
+          onSelectChannel={handleSelectChannel}
+          onNavigateTab={(tab) => navigateToTab(tab as ActiveRouteTab)}
+          onSearchQuery={handleBrainSearch}
+          onOpenVodItem={handleBrainOpenVodItem}
+          onContinueWatching={handleBrainContinueWatching}
+          onRequestAgeGate={() => setAgeGateOpen(true)}
+        />
+      )}
     </div>
   );
 }

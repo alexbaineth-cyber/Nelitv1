@@ -29,6 +29,11 @@ import {
 } from 'lucide-react';
 import { CAPTION_LANGUAGES, type CaptionLangCode, type VodEpisode } from '../types/vod.ts';
 import { buildCaptionsUrl, buildStreamProxyUrl } from '../lib/vodApi.ts';
+import {
+  NELI_VOICE_PLAYER_EVENT,
+  setActivePlaybackStatus,
+  type VoicePlayerCommandDetail,
+} from '../utils/neliVoiceBridge.ts';
 
 interface VodPlayerProps {
   itemId: string;
@@ -913,6 +918,157 @@ export const VodPlayer: React.FC<VodPlayerProps> = ({
     toggleMute,
     togglePictureInPicture,
     togglePlay,
+    triggerBezel,
+  ]);
+
+  // Publish active playback status & listen to Neli Brain voice commands
+  useEffect(() => {
+    const activeEp = episodes.find((e) => e.id === activeEpisodeId);
+    setActivePlaybackStatus({
+      active: true,
+      mediaType: 'vod',
+      itemId,
+      title,
+      paused: !isPlaying,
+      muted: isMuted,
+      volume,
+      currentTime,
+      duration,
+      episodeNumber: activeEp?.episodeNumber,
+      totalEpisodes: episodes.length || undefined,
+      quality: qualityOptions.find((q) => q.index === selectedQuality)?.label || 'Auto',
+    });
+  }, [
+    activeEpisodeId,
+    currentTime,
+    duration,
+    episodes,
+    isMuted,
+    isPlaying,
+    itemId,
+    qualityOptions,
+    selectedQuality,
+    title,
+    volume,
+  ]);
+
+  useEffect(() => {
+    return () => {
+      setActivePlaybackStatus({ active: false });
+    };
+  }, []);
+
+  useEffect(() => {
+    const onBrainCommand = (ev: Event) => {
+      const detail = (ev as CustomEvent<VoicePlayerCommandDetail>).detail;
+      if (!detail) return;
+      const v = videoRef.current;
+      switch (detail.type) {
+        case 'PAUSE':
+          if (v && !v.paused) {
+            v.pause();
+            triggerBezel('pause', 'Paused');
+          }
+          break;
+        case 'PLAY':
+          if (v && v.paused) {
+            v.play().catch(() => {});
+            triggerBezel('play', 'Playing');
+          }
+          break;
+        case 'STOP':
+          if (v) {
+            v.pause();
+            v.currentTime = 0;
+          }
+          break;
+        case 'SEEK_FORWARD':
+          skipBy(Math.max(1, detail.seconds ?? 15), true);
+          break;
+        case 'SEEK_BACKWARD':
+          skipBy(-Math.max(1, detail.seconds ?? 15), true);
+          break;
+        case 'SEEK_TO':
+          if (v) {
+            const dur = Number.isFinite(v.duration) && v.duration > 0 ? v.duration : 0;
+            if (typeof detail.percent === 'number' && dur > 0) {
+              const pct = Math.max(0, Math.min(100, detail.percent));
+              const target = (pct / 100) * dur;
+              v.currentTime = target;
+              setCurrentTime(target);
+              triggerBezel('jump', `${Math.round(pct)}%`);
+            } else if (typeof detail.seconds === 'number') {
+              const target = dur > 0 ? Math.max(0, Math.min(dur, detail.seconds)) : Math.max(0, detail.seconds);
+              v.currentTime = target;
+              setCurrentTime(target);
+              const mins = Math.floor(target / 60);
+              const secs = Math.floor(target % 60);
+              triggerBezel('jump', `${mins}:${String(secs).padStart(2, '0')}`);
+            }
+          }
+          break;
+        case 'NEXT_EPISODE':
+          if (hasNextEpisode && onNextEpisode) onNextEpisode();
+          break;
+        case 'PREVIOUS_EPISODE':
+          if (hasPrevEpisode && onPrevEpisode) onPrevEpisode();
+          break;
+        case 'SELECT_EPISODE':
+          if (onSelectEpisode && typeof detail.episodeNumber === 'number') {
+            const match = episodes.find((e) => e.episodeNumber === detail.episodeNumber);
+            if (match) onSelectEpisode(match);
+          }
+          break;
+        case 'MUTE':
+          if (v) {
+            v.muted = true;
+            setIsMuted(true);
+            triggerBezel('mute', 'Muted');
+          }
+          break;
+        case 'UNMUTE':
+          if (v) {
+            v.muted = false;
+            setIsMuted(false);
+            triggerBezel('vol-up', 'Unmuted');
+          }
+          break;
+        case 'SET_VOLUME':
+          if (v && typeof detail.value === 'number') {
+            const clamped = Math.max(0, Math.min(1, detail.value));
+            v.volume = clamped;
+            v.muted = clamped === 0;
+            setVolume(clamped);
+            setIsMuted(clamped === 0);
+            triggerBezel('vol-up', `${Math.round(clamped * 100)}%`);
+          }
+          break;
+        case 'STEP_VOLUME':
+          changeVolumeBy(detail.delta ?? (detail.direction === 'down' ? -0.15 : 0.15));
+          break;
+        case 'SET_FULLSCREEN':
+          if (Boolean(detail.fullscreen) !== isFullscreen) {
+            toggleFullscreen();
+          }
+          break;
+        default:
+          break;
+      }
+    };
+
+    window.addEventListener(NELI_VOICE_PLAYER_EVENT, onBrainCommand);
+    return () => window.removeEventListener(NELI_VOICE_PLAYER_EVENT, onBrainCommand);
+  }, [
+    changeVolumeBy,
+    episodes,
+    hasNextEpisode,
+    hasPrevEpisode,
+    isFullscreen,
+    onNextEpisode,
+    onPrevEpisode,
+    onSelectEpisode,
+    skipBy,
+    toggleFullscreen,
     triggerBezel,
   ]);
 

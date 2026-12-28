@@ -29,6 +29,7 @@ import {
   speakAsYouthFemaleEnglish,
   NELI_YOUTH_FEMALE_VOICE_PROFILE
 } from '../utils/neliVoiceTts.ts';
+import { NeliBrainLabPanel } from '../components/NeliBrainLabPanel.tsx';
 
 interface NeliAiCenterPageProps {
   onBack: () => void;
@@ -889,6 +890,9 @@ print("Girl Voice EN:", data["speech_text_en"])`
             </div>
           )}
         </section>
+
+        {/* Neli Brain Lab (Admin Only — Local Intelligence Engine) */}
+        <NeliBrainLabPanel portalToken={portalToken} />
 
         {/* Integration Documentation */}
         <section className="rounded-2xl bg-[#121722] border border-white/10 p-5 sm:p-6 space-y-4">

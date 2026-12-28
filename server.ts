@@ -14,6 +14,7 @@ import { StreamGeneratorStore } from './src/server/streamGeneratorStore.ts';
 import { isFreeAccountEmail, FREE_ACCOUNTS, FREE_PLAN_NAME, FREE_EXPIRATION_LIFETIME } from './src/data/freeAccounts.ts';
 import { registerVodRoutes } from './src/server/vodRoutes.ts';
 import { registerLiveBackendRoutes } from './src/server/liveBackendRoutes.ts';
+import { registerNeliBrainRoutes } from './src/server/neliBrain/routes.ts';
 import {
   channelHealthGuardian,
   manifestEdgeCache,
@@ -4758,6 +4759,13 @@ registerVodRoutes(app);
 
 // 10d. Direct Live TV Backend Server (16-channel DASH ClearKey + HLS catalog with RAM ticket pre-warming)
 registerLiveBackendRoutes(app);
+
+// 10e. Neli Brain Local Intelligence Engine (NO external AI API; admin history behind portal token)
+registerNeliBrainRoutes(app, (req: Request) => {
+  const token = extractPortalTokenFromReq(req);
+  const verified = token ? verifyClientToken(token) : null;
+  return Boolean(verified && verified.scope === 'nelitv-portal');
+});
 
 // 11. Dynamic Sitemap Generator for Google Search Console & SEO
 app.get('/sitemap.xml', (_req: Request, res: Response) => {

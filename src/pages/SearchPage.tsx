@@ -9,6 +9,7 @@ import {
   saveScrollPosition,
   searchGlobalCatalog,
 } from '../lib/vodApi.ts';
+import { NELI_SEARCH_NAVIGATE_EVENT } from '../utils/neliVoiceBridge.ts';
 
 interface SearchPageProps {
   channels?: Channel[];
@@ -33,10 +34,48 @@ export const SearchPage: React.FC<SearchPageProps> = ({
   onSelectVodItem,
 }) => {
   const { hasActiveSubscription } = useAuth();
-  const [searchTerm, setSearchTerm] = useState('');
-  const [scope, setScope] = useState<GlobalScope>('all');
+  const [searchTerm, setSearchTerm] = useState(() => {
+    if (typeof window === 'undefined') return '';
+    return new URLSearchParams(window.location.search).get('q') || '';
+  });
+  const [scope, setScope] = useState<GlobalScope>(() => {
+    if (typeof window === 'undefined') return 'all';
+    const raw = (new URLSearchParams(window.location.search).get('scope') || '').toLowerCase();
+    return raw === 'movie' || raw === 'series' || raw === 'short_drama' || raw === 'anime' || raw === 'livetv'
+      ? (raw as GlobalScope)
+      : 'all';
+  });
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [selectedLanguage, setSelectedLanguage] = useState<string>('all');
+
+  useEffect(() => {
+    const applyFromUrl = () => {
+      const params = new URLSearchParams(window.location.search);
+      const q = params.get('q');
+      const s = (params.get('scope') || '').toLowerCase();
+      if (q !== null) setSearchTerm(q);
+      if (s === 'all' || s === 'movie' || s === 'series' || s === 'short_drama' || s === 'anime' || s === 'livetv') {
+        setScope(s as GlobalScope);
+      }
+    };
+    const onBrainSearch = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ query?: string; scope?: string }>).detail;
+      if (!detail) return;
+      if (typeof detail.query === 'string') setSearchTerm(detail.query);
+      if (detail.scope) {
+        const s = detail.scope.toLowerCase();
+        if (s === 'all' || s === 'movie' || s === 'series' || s === 'short_drama' || s === 'anime' || s === 'livetv') {
+          setScope(s as GlobalScope);
+        }
+      }
+    };
+    window.addEventListener('popstate', applyFromUrl);
+    window.addEventListener(NELI_SEARCH_NAVIGATE_EVENT, onBrainSearch);
+    return () => {
+      window.removeEventListener('popstate', applyFromUrl);
+      window.removeEventListener(NELI_SEARCH_NAVIGATE_EVENT, onBrainSearch);
+    };
+  }, []);
 
   const [vodResults, setVodResults] = useState<VodItem[]>([]);
   const [vodLoading, setVodLoading] = useState(false);
