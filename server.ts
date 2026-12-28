@@ -59,7 +59,7 @@ import {
 } from './src/server/m3uSyncEngine.ts';
 
 const PUBLIC_SITE_URL = (
-  process.env.NELITV_PUBLIC_URL || 'https://your-max-tv-tanzania-live-tv-sports.ai.studio'
+  process.env.NELITV_PUBLIC_URL || 'https://nelitv.ai.studio'
 ).replace(/\/+$/, '');
 
 dotenv.config();
@@ -77,6 +77,71 @@ const __dirname = path.dirname(__filename);
 
 const app = express();
 app.set('trust proxy', true);
+
+// Android App Links (Digital Asset Links) — must respond with exact JSON & no SPA fallback
+const ANDROID_ASSET_LINKS = [
+  {
+    relation: ['delegate_permission/common.handle_all_urls'],
+    target: {
+      namespace: 'android_app',
+      package_name: 'com.nelitv.app',
+      sha256_cert_fingerprints: [
+        'EE:19:DC:24:4F:42:EA:40:6F:AE:75:CE:B1:56:51:21:7F:B2:A6:38:6B:04:F1:E6:4D:F2:C3:B3:38:E3:9A:C3'
+      ]
+    }
+  },
+  {
+    relation: ['delegate_permission/common.handle_all_urls'],
+    target: {
+      namespace: 'android_app',
+      package_name: 'com.neliplay.app',
+      sha256_cert_fingerprints: [
+        'EE:19:DC:24:4F:42:EA:40:6F:AE:75:CE:B1:56:51:21:7F:B2:A6:38:6B:04:F1:E6:4D:F2:C3:B3:38:E3:9A:C3'
+      ]
+    }
+  },
+  {
+    relation: ['delegate_permission/common.handle_all_urls'],
+    target: {
+      namespace: 'android_app',
+      package_name: 'com.aistudio.neliplay.qrzm',
+      sha256_cert_fingerprints: [
+        'EE:19:DC:24:4F:42:EA:40:6F:AE:75:CE:B1:56:51:21:7F:B2:A6:38:6B:04:F1:E6:4D:F2:C3:B3:38:E3:9A:C3'
+      ]
+    }
+  },
+  {
+    relation: ['delegate_permission/common.handle_all_urls'],
+    target: {
+      namespace: 'android_app',
+      package_name: 'com.voidtv.app',
+      sha256_cert_fingerprints: [
+        'EE:19:DC:24:4F:42:EA:40:6F:AE:75:CE:B1:56:51:21:7F:B2:A6:38:6B:04:F1:E6:4D:F2:C3:B3:38:E3:9A:C3'
+      ]
+    }
+  },
+  {
+    relation: ['delegate_permission/common.handle_all_urls'],
+    target: {
+      namespace: 'android_app',
+      package_name: 'swahili.neliplay.com',
+      sha256_cert_fingerprints: [
+        'EE:19:DC:24:4F:42:EA:40:6F:AE:75:CE:B1:56:51:21:7F:B2:A6:38:6B:04:F1:E6:4D:F2:C3:B3:38:E3:9A:C3'
+      ]
+    }
+  }
+];
+
+app.get('/.well-known/assetlinks.json', (_req: Request, res: Response) => {
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Cache-Control', 'public, max-age=3600');
+  const filePath = path.resolve(__dirname, 'public', '.well-known', 'assetlinks.json');
+  if (fs.existsSync(filePath)) {
+    return res.send(fs.readFileSync(filePath, 'utf8'));
+  }
+  return res.json(ANDROID_ASSET_LINKS);
+});
 const portArgIndex = process.argv.indexOf('--port');
 const cliPort = portArgIndex !== -1 ? process.argv[portArgIndex + 1] : undefined;
 const PORT = process.env.PORT || cliPort || 3000;
@@ -1161,7 +1226,12 @@ app.get('/api/neli-ai-center/config', async (req: Request, res: Response) => {
       commandsCatalog: `${PUBLIC_SITE_URL}/v1/neli-ai/commands`,
       transcribe: `${PUBLIC_SITE_URL}/v1/neli-ai/transcribe`,
       knowledge: `${PUBLIC_SITE_URL}/v1/neli-ai/knowledge`,
-      movies: `${PUBLIC_SITE_URL}/v1/neli-ai/movies`
+      movies: `${PUBLIC_SITE_URL}/v1/neli-ai/movies`,
+      catalog: `${PUBLIC_SITE_URL}/v1/neli-ai/catalog`,
+      brainStatus: `${PUBLIC_SITE_URL}/api/brain/status`,
+      brainChat: `${PUBLIC_SITE_URL}/api/brain/chat`,
+      brainScreens: `${PUBLIC_SITE_URL}/api/brain/screens`,
+      assetlinks: `${PUBLIC_SITE_URL}/.well-known/assetlinks.json`
     }
   });
 });
@@ -1871,33 +1941,66 @@ app.post(['/api/ai/command', '/api/ai/voice', '/v1/neli-ai/command'], async (req
   }
 });
 
-app.get(['/api/ai/movies', '/v1/neli-ai/movies'], async (req: Request, res: Response) => {
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
-  await neliAiKnowledge.syncFirebaseCatalog(req.query.refresh === '1');
-  const q = typeof req.query.q === 'string' ? req.query.q.trim().toLowerCase() : '';
-  const genre = typeof req.query.genre === 'string' ? req.query.genre.trim().toLowerCase() : '';
-  const narratedOnly = req.query.narrated === '1' || req.query.narrated === 'true';
+app.get(
+  ['/api/ai/movies', '/v1/neli-ai/movies', '/api/ai/catalog', '/v1/neli-ai/catalog'],
+  async (req: Request, res: Response) => {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
+    await neliAiKnowledge.syncFirebaseCatalog(req.query.refresh === '1');
+    const q = typeof req.query.q === 'string' ? req.query.q.trim().toLowerCase() : '';
+    const genre = typeof req.query.genre === 'string' ? req.query.genre.trim().toLowerCase() : '';
+    const typeParam = typeof req.query.type === 'string' ? req.query.type.trim().toLowerCase() : 'all';
+    const sourceParam = typeof req.query.source === 'string' ? req.query.source.trim().toLowerCase() : 'all';
+    const narratedOnly = req.query.narrated === '1' || req.query.narrated === 'true';
+    const includeAdult = req.query.includeAdult === '0' || req.query.includeAdult === 'false' ? false : true;
+    const limitRaw = typeof req.query.limit === 'string' ? parseInt(req.query.limit, 10) : 120;
+    const pageRaw = typeof req.query.page === 'string' ? parseInt(req.query.page, 10) : 1;
+    const limit = Math.max(1, Math.min(500, Number.isFinite(limitRaw) ? limitRaw : 120));
+    const page = Math.max(1, Number.isFinite(pageRaw) ? pageRaw : 1);
 
-  const all = [...neliAiKnowledge.getMovies(), ...neliAiKnowledge.getSeries()];
-  const filtered = all.filter((m) => {
-    if (narratedOnly && !m.narrated) return false;
-    if (genre && !m.genres.some((g) => g.toLowerCase().includes(genre))) return false;
-    if (q) {
-      const hay = `${m.title} ${m.originalTitle || ''} ${m.overview} ${m.genres.join(' ')}`.toLowerCase();
-      if (!hay.includes(q)) return false;
-    }
-    return true;
-  });
+    const all = neliAiKnowledge.getUnifiedCatalog({
+      type: typeParam,
+      includeAdult,
+      source: sourceParam
+    });
+    const filtered = all.filter((m) => {
+      if (narratedOnly && !m.narrated) return false;
+      if (genre && !m.genres.some((g) => g.toLowerCase().includes(genre))) return false;
+      if (q) {
+        const hay = `${m.title} ${m.originalTitle || ''} ${m.overview} ${m.genres.join(' ')} ${m.contentType || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
 
-  res.json({
-    success: true,
-    source: 'firebase-firestore-neliplay',
-    stats: neliAiKnowledge.getStats(),
-    total: filtered.length,
-    movies: filtered.slice(0, 120)
-  });
-});
+    const stats = neliAiKnowledge.getStats();
+    const start = (page - 1) * limit;
+    const pageItems = filtered.slice(start, start + limit);
+
+    res.json({
+      success: true,
+      baseUrl: PUBLIC_SITE_URL,
+      source: 'unified-nelitv-catalog',
+      stats,
+      counts: {
+        total: stats.totalCatalogItems,
+        movies: stats.moviesCount,
+        series: stats.seriesCount,
+        shorts: stats.shortsCount,
+        anime: stats.animeCount,
+        adult: stats.adultCount,
+        firebase: stats.firebaseMovies + stats.firebaseSeries,
+        channels: stats.onlineChannels
+      },
+      filter: { type: typeParam, source: sourceParam, includeAdult, genre: genre || null, q: q || null },
+      page,
+      limit,
+      total: filtered.length,
+      movies: pageItems,
+      items: pageItems
+    });
+  }
+);
 
 app.get(['/api/ai/knowledge', '/v1/neli-ai/knowledge'], async (req: Request, res: Response) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -1915,37 +2018,66 @@ app.get(['/api/ai/knowledge', '/v1/neli-ai/knowledge'], async (req: Request, res
     keywords: ch.searchKeywords || []
   }));
 
+  const stats = neliAiKnowledge.getStats();
+  const unifiedMovies = neliAiKnowledge.getUnifiedCatalog({ type: 'movie', includeAdult: false }).slice(0, 200);
+  const unifiedSeries = neliAiKnowledge.getUnifiedCatalog({ type: 'series', includeAdult: false }).slice(0, 120);
+  const unifiedShorts = neliAiKnowledge.getUnifiedCatalog({ type: 'short_drama', includeAdult: false }).slice(0, 80);
+  const unifiedAnime = neliAiKnowledge.getUnifiedCatalog({ type: 'anime', includeAdult: false }).slice(0, 80);
+  const unifiedAdult = neliAiKnowledge.getUnifiedCatalog({ type: 'adult', includeAdult: true }).slice(0, 60);
+
   res.json({
     success: true,
+    baseUrl: PUBLIC_SITE_URL,
     engine: 'nelitv-brain-v1',
     groq: getGroqModelConfig(),
     zeroExternalLlm: !getGroqModelConfig().configured,
     voiceOnlyAssistant: true,
-    supportedApps: ['nelitv-web', 'nelitv-android', 'nelitv-tv', 'neli-company'],
-    stats: neliAiKnowledge.getStats(),
+    supportedApps: ['nelitv-web', 'nelitv-android', 'nelitv-tv', 'neliplay', 'neli-company'],
+    stats,
+    counts: {
+      total: stats.totalCatalogItems,
+      movies: stats.moviesCount,
+      series: stats.seriesCount,
+      shorts: stats.shortsCount,
+      anime: stats.animeCount,
+      adult: stats.adultCount,
+      firebase: stats.firebaseMovies + stats.firebaseSeries,
+      channels: onlineChannels.length
+    },
     commandCatalog: getCommandSamplesByCategory(),
     supportedVoiceIntents: [
       'OPEN_CHANNEL / PLAY_CHANNEL (e.g. hey neli open azam two / fungua Sinema Zetu)',
       'CHANNEL_NOW_PLAYING / EPG (e.g. neli what now playing on azam two / nini kinacheza)',
       'NEXT_CHANNEL / PREV_CHANNEL (change channel / badili kituo)',
-      'OPEN_MOVIE (Firebase movies/series search & play)',
+      'OPEN_MOVIE / OPEN_SERIES / SHORTS / ANIME / ADULT (Unified VOD + Firebase catalog)',
       'SET_VOLUME / STEP_VOLUME / VOLUME / MUTE / UNMUTE',
       'SET_BRIGHTNESS / STEP_BRIGHTNESS / BRIGHTNESS',
       'SET_QUALITY / STEP_QUALITY / QUALITY (auto, 1080p, 720p, 480p, 360p, 240p, saver)',
       'SET_LANGUAGE (sw / en)',
-      'SET_FULLSCREEN / PAUSE / PLAY / GO_HOME / OPEN_DOWNLOAD',
+      'SET_FULLSCREEN / PAUSE / PLAY / SEEK_TO / GO_HOME / OPEN_DOWNLOAD',
       'CUSTOM_TRAINED_RULE (Admin-taught Swahili & English commands)'
     ],
     channels: onlineChannels,
-    movies: neliAiKnowledge.getMovies(),
-    series: neliAiKnowledge.getSeries(),
+    movies: unifiedMovies,
+    series: unifiedSeries,
+    shorts: unifiedShorts,
+    anime: unifiedAnime,
+    adult: unifiedAdult,
+    firebaseMovies: neliAiKnowledge.getMovies(),
+    firebaseSeries: neliAiKnowledge.getSeries(),
     endpoints: {
+      baseUrl: PUBLIC_SITE_URL,
       voiceCommand: `${PUBLIC_SITE_URL}/v1/neli-ai/command`,
       voiceCommandLegacy: `${PUBLIC_SITE_URL}/api/ai/command`,
       commandsCatalog: `${PUBLIC_SITE_URL}/v1/neli-ai/commands`,
       transcribeAudio: `${PUBLIC_SITE_URL}/v1/neli-ai/transcribe`,
       moviesCatalog: `${PUBLIC_SITE_URL}/v1/neli-ai/movies`,
-      knowledgeExport: `${PUBLIC_SITE_URL}/v1/neli-ai/knowledge`
+      unifiedCatalog: `${PUBLIC_SITE_URL}/v1/neli-ai/catalog`,
+      knowledgeExport: `${PUBLIC_SITE_URL}/v1/neli-ai/knowledge`,
+      brainStatus: `${PUBLIC_SITE_URL}/api/brain/status`,
+      brainChat: `${PUBLIC_SITE_URL}/api/brain/chat`,
+      brainScreens: `${PUBLIC_SITE_URL}/api/brain/screens`,
+      assetlinks: `${PUBLIC_SITE_URL}/.well-known/assetlinks.json`
     }
   });
 });
@@ -2564,7 +2696,7 @@ function isProxyRequestAuthorized(req: Request, hasValidRelayToken = false): boo
     isNeliAppClient ||
     secFetchSite === 'same-origin' ||
     secFetchSite === 'same-site' ||
-    referer.includes('your-max-tv-tanzania-live-tv-sports.ai.studio') ||
+    referer.includes('nelitv.ai.studio') ||
     referer.includes('nelisport.com') ||
     referer.includes('.ai.studio') ||
     referer.includes('.run.app') ||
@@ -3572,7 +3704,7 @@ app.post('/api/auth/update-trial', (req: Request, res: Response) => {
 
 // ==========================================
 // 5. FREE NELITV CONTENT API & PLAYER API (v1 + Developer Portal)
-// All endpoints anchored to PUBLIC_SITE_URL (https://your-max-tv-tanzania-live-tv-sports.ai.studio)
+// All endpoints anchored to PUBLIC_SITE_URL (https://nelitv.ai.studio)
 // Raw streams & DRM keys are strictly NOT accessible outside NeliTv Player/API.
 // ==========================================
 

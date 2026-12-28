@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://your-max-tv-tanzania-live-tv-sports.ai.studio/sitemap.xml
+Sitemap: https://nelitv.ai.studio/sitemap.xml

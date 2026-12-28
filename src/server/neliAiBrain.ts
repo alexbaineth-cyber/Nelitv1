@@ -8,8 +8,11 @@ import {
   matchCustomTrainedRule
 } from './neliCommandCatalog.ts';
 
+import { getCatalogSnapshot, refreshCatalog } from './vodSources.ts';
+import type { VodItem } from '../types/vod.ts';
+
 const PUBLIC_SITE_URL = (
-  process.env.NELITV_PUBLIC_URL || 'https://your-max-tv-tanzania-live-tv-sports.ai.studio'
+  process.env.NELITV_PUBLIC_URL || 'https://nelitv.ai.studio'
 ).replace(/\/+$/, '');
 
 export type NeliPlatform = 'android' | 'android-tv' | 'web';
@@ -33,6 +36,12 @@ export interface FirebaseMovieItem {
   published: boolean;
   type: 'movie' | 'series' | 'episode';
   seriesId?: string;
+  contentType?: 'movie' | 'series' | 'short_drama' | 'anime' | 'adult';
+  source?: 'firebase' | 'vod';
+  isAdult?: boolean;
+  ageRating?: string;
+  aspectRatio?: '16:9' | '9:16' | '2:3';
+  deepLink?: string;
 }
 
 export interface NeliAiContextInput {
@@ -158,6 +167,14 @@ export interface NeliAiCommandResponse {
   matchedMovies?: FirebaseMovieItem[];
   knowledgeSummary: {
     onlineChannels: number;
+    totalCatalogItems: number;
+    moviesCount: number;
+    seriesCount: number;
+    shortsCount: number;
+    animeCount: number;
+    adultCount: number;
+    vodCatalogTotal: number;
+    vodShardsLoaded: number;
     firebaseMovies: number;
     firebaseSeries: number;
     firebaseEpisodes: number;
@@ -316,6 +333,10 @@ class NeliAiKnowledgeBase {
   start() {
     setTimeout(() => {
       void this.syncFirebaseCatalog(true);
+      const snap = getCatalogSnapshot();
+      if (snap.items.length === 0) {
+        void refreshCatalog(false);
+      }
     }, 1200);
     setInterval(() => {
       void this.syncFirebaseCatalog(true);
@@ -370,8 +391,24 @@ class NeliAiKnowledgeBase {
           .map((d) => parseFirestoreDoc(d, 'episode'))
           .filter((e): e is FirebaseMovieItem => Boolean(e));
 
-        if (parsedMovies.length > 0) this.movies = parsedMovies;
-        if (parsedSeries.length > 0) this.series = parsedSeries;
+        if (parsedMovies.length > 0) {
+          this.movies = parsedMovies.map((m) => ({
+            ...m,
+            contentType: 'movie',
+            source: 'firebase',
+            isAdult: false,
+            deepLink: `${PUBLIC_SITE_URL}/watch/movie/${encodeURIComponent(m.id)}`
+          }));
+        }
+        if (parsedSeries.length > 0) {
+          this.series = parsedSeries.map((s) => ({
+            ...s,
+            contentType: 'series',
+            source: 'firebase',
+            isAdult: false,
+            deepLink: `${PUBLIC_SITE_URL}/watch/movie/${encodeURIComponent(s.id)}`
+          }));
+        }
         if (parsedEpisodes.length > 0) this.episodes = parsedEpisodes;
         this.lastSyncMs = Date.now();
         this.lastSyncAtIso = new Date().toISOString();
@@ -397,13 +434,138 @@ class NeliAiKnowledgeBase {
     return this.episodes;
   }
 
-  getStats() {
-    const snap = channelHealthGuardian.getSnapshot();
+  private vodItemToUnified(item: VodItem): FirebaseMovieItem {
+    const isAdult = Boolean(
+      item.isAdult ||
+        item.ageRating === '18+' ||
+        /\b(adult|18\+|erotic|xxx|porn|hentai|nsfw|midnight)\b/i.test(
+          `${item.genre || ''} ${(item.genres || []).join(' ')}`
+        )
+    );
+    const contentType: FirebaseMovieItem['contentType'] = isAdult
+      ? 'adult'
+      : item.contentType === 'short_drama'
+      ? 'short_drama'
+      : item.contentType === 'anime'
+      ? 'anime'
+      : item.contentType === 'series'
+      ? 'series'
+      : 'movie';
+    const yearNum = item.year ? parseInt(String(item.year), 10) : NaN;
     return {
-      onlineChannels: snap.onlineCount,
+      id: item.id,
+      title: item.title,
+      originalTitle: item.originalTitle,
+      overview: item.synopsis || item.tagline || '',
+      genres: Array.isArray(item.genres) && item.genres.length > 0 ? item.genres : item.genre ? [item.genre] : [],
+      streamUrl: item.streamUrl || item.episodes?.[0]?.streamUrl || '',
+      posterPath: item.posterUrl || item.backdropUrl || '',
+      backdropPath: item.backdropUrl,
+      narrated: false,
+      originalLanguage: item.language,
+      year: Number.isFinite(yearNum) ? yearNum : null,
+      rating: typeof item.rating === 'number' ? item.rating : null,
+      runtime: null,
+      featured: Boolean(item.rating && item.rating >= 7.5),
+      published: true,
+      type: item.contentType === 'movie' && !isAdult ? 'movie' : 'series',
+      contentType,
+      source: 'vod',
+      isAdult,
+      ageRating: item.ageRating || (isAdult ? '18+' : undefined),
+      aspectRatio: item.aspectRatio,
+      deepLink: `${PUBLIC_SITE_URL}/vod/${encodeURIComponent(item.id)}`
+    };
+  }
+
+  getUnifiedCatalog(opts?: {
+    type?: string;
+    includeAdult?: boolean;
+    source?: string;
+  }): FirebaseMovieItem[] {
+    const includeAdult = opts?.includeAdult !== false;
+    const typeFilter = (opts?.type || 'all').toLowerCase().trim();
+    const sourceFilter = (opts?.source || 'all').toLowerCase().trim();
+
+    const snap = getCatalogSnapshot();
+    const vodMapped = snap.items.map((it) => this.vodItemToUnified(it));
+    const fbMapped = [...this.movies, ...this.series];
+
+    const seen = new Set<string>();
+    const merged: FirebaseMovieItem[] = [];
+    const pushUnique = (item: FirebaseMovieItem) => {
+      const key = `${item.source || 'vod'}:${item.id}`;
+      const titleKey = `${item.contentType || item.type}:${item.title.toLowerCase().replace(/\s+/g, ' ').trim()}`;
+      if (seen.has(key) || (item.source === 'vod' && seen.has(titleKey))) return;
+      seen.add(key);
+      if (item.title.trim().length > 0) seen.add(titleKey);
+      merged.push(item);
+    };
+
+    // Prioritize Firebase curated items first, then full VOD catalog (Movies, Series, Shorts, Anime, 18+)
+    for (const item of fbMapped) pushUnique(item);
+    for (const item of vodMapped) pushUnique(item);
+
+    return merged.filter((item) => {
+      if (!includeAdult && item.isAdult) return false;
+      if (sourceFilter && sourceFilter !== 'all' && item.source !== sourceFilter) return false;
+      if (!typeFilter || typeFilter === 'all') return true;
+      if (typeFilter === 'firebase') return item.source === 'firebase';
+      if (typeFilter === 'shorts' || typeFilter === 'short' || typeFilter === 'short_drama' || typeFilter === 'short_tv') {
+        return item.contentType === 'short_drama';
+      }
+      if (typeFilter === 'adult' || typeFilter === 'midnight' || typeFilter === '18+') {
+        return Boolean(item.isAdult || item.contentType === 'adult');
+      }
+      if (typeFilter === 'movie' || typeFilter === 'movies') {
+        return !item.isAdult && item.contentType === 'movie';
+      }
+      if (typeFilter === 'series' || typeFilter === 'tv' || typeFilter === 'drama') {
+        return !item.isAdult && item.contentType === 'series';
+      }
+      if (typeFilter === 'anime' || typeFilter === 'animation') {
+        return !item.isAdult && item.contentType === 'anime';
+      }
+      return true;
+    });
+  }
+
+  getCatalogBreakdown() {
+    const all = this.getUnifiedCatalog({ includeAdult: true });
+    let moviesCount = 0;
+    let seriesCount = 0;
+    let shortsCount = 0;
+    let animeCount = 0;
+    let adultCount = 0;
+    for (const item of all) {
+      if (item.isAdult || item.contentType === 'adult') adultCount++;
+      else if (item.contentType === 'short_drama') shortsCount++;
+      else if (item.contentType === 'anime') animeCount++;
+      else if (item.contentType === 'series') seriesCount++;
+      else moviesCount++;
+    }
+    const snap = getCatalogSnapshot();
+    return {
+      totalCatalogItems: all.length,
+      moviesCount,
+      seriesCount,
+      shortsCount,
+      animeCount,
+      adultCount,
+      vodCatalogTotal: snap.items.length,
+      vodShardsLoaded: snap.shardsLoaded,
       firebaseMovies: this.movies.length,
       firebaseSeries: this.series.length,
       firebaseEpisodes: this.episodes.length,
+    };
+  }
+
+  getStats() {
+    const snap = channelHealthGuardian.getSnapshot();
+    const breakdown = this.getCatalogBreakdown();
+    return {
+      onlineChannels: snap.onlineCount,
+      ...breakdown,
       faqCount: NELITV_FAQ_KNOWLEDGE_BASE.length,
       supportedCommands: getCatalogCommandCount(),
       lastFirebaseSyncAt: this.lastSyncAtIso
@@ -617,22 +779,40 @@ const GENRE_SYNONYMS: Record<string, string[]> = {
 };
 
 function matchFirebaseMovies(rawQuery: string): Array<FirebaseMovieItem & { _score?: number }> {
-  const movies = [...neliAiKnowledge.getMovies(), ...neliAiKnowledge.getSeries()];
+  const wantsExplicit = /\b(adult|18\+|midnight|xxx|porn|erotic|wakubwa)\b/i.test(rawQuery);
+  const wantsShorts = /\b(short\s*drama|short\s*tv|shorts?|reel|vertical)\b/i.test(rawQuery);
+  const wantsAnime = /\b(anime|animation|katuni|cartoon)\b/i.test(rawQuery);
+  const wantsSeries = /\b(series|tamthilia|k-drama|kdrama)\b/i.test(rawQuery);
+
+  const typeFilter = wantsExplicit
+    ? 'adult'
+    : wantsShorts
+    ? 'short_drama'
+    : wantsAnime
+    ? 'anime'
+    : wantsSeries
+    ? 'series'
+    : 'all';
+
+  const movies = neliAiKnowledge.getUnifiedCatalog({
+    type: typeFilter,
+    includeAdult: wantsExplicit
+  });
   if (movies.length === 0) return [];
 
   const wantsNarrated = /\b(kiswahili|swahili|narrated|tafsiri|dj|zilizotafsiriwa|iliyotafsiriwa|imetafsiriwa)\b/i.test(rawQuery);
   const q = rawQuery
-    .replace(/\b(open|fungua|play|cheza|watch|tazama|niwekee|weka|tafuta|search|recommend|nipendekezee|nionyeshe|show|change|switch|to|movie|movies|muvi|filamu|film|series|tamthilia|sinema|ya|za|zenye|ambazo|new|mpya|kiswahili|swahili|narrated|tafsiri|dj|zilizotafsiriwa|iliyotafsiriwa|imetafsiriwa)\b/gi, ' ')
+    .replace(/\b(open|fungua|play|cheza|watch|tazama|niwekee|weka|tafuta|search|recommend|nipendekezee|nionyeshe|show|change|switch|to|movie|movies|muvi|filamu|film|series|tamthilia|sinema|short|shorts|drama|anime|midnight|adult|18\+|ya|za|zenye|ambazo|new|mpya|kiswahili|swahili|narrated|tafsiri|dj|zilizotafsiriwa|iliyotafsiriwa|imetafsiriwa)\b/gi, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 
-  const wantsExplicit = /\b(adult|18\+|xxx|porn|erotic|wakubwa)\b/i.test(rawQuery);
   const rawTokens = q.split(/\s+/).filter((t) => t.length >= 2);
   const expandedTokens = rawTokens.flatMap((t) => [t, ...(GENRE_SYNONYMS[t] || [])]);
 
   const scored = movies
     .filter((m) => {
       if (wantsExplicit) return true;
+      if (m.isAdult) return false;
       const checkText = `${m.title} ${m.genres.join(' ')}`.toLowerCase();
       return !/\b(adult|18\+|erotic|xxx|porn|titty|fucking|juicy|hentai|nsfw)\b/i.test(checkText);
     })
@@ -732,13 +912,23 @@ function channelToRecommendation(ch: Channel): NeliAiRecommendation {
 }
 
 function movieToRecommendation(m: FirebaseMovieItem): NeliAiRecommendation {
+  const categoryLabel =
+    m.contentType === 'short_drama'
+      ? 'Short Drama'
+      : m.contentType === 'anime'
+      ? 'Anime'
+      : m.isAdult || m.contentType === 'adult'
+      ? '18+ Midnight'
+      : m.type === 'series'
+      ? 'Series'
+      : 'Movie';
   return {
     content_type: m.type === 'series' ? 'series' : 'movie',
     id: m.id,
     title: m.title,
-    subtitle: [m.narrated ? 'Kiswahili' : null, ...m.genres.slice(0, 2)].filter(Boolean).join(' · ') || 'Movie',
+    subtitle: [categoryLabel, m.narrated ? 'Kiswahili' : null, ...m.genres.slice(0, 2)].filter(Boolean).join(' · ') || categoryLabel,
     poster_url: m.posterPath,
-    deep_link: `${PUBLIC_SITE_URL}/watch/movie/${encodeURIComponent(m.id)}`
+    deep_link: m.deepLink || (m.source === 'vod' ? `${PUBLIC_SITE_URL}/vod/${encodeURIComponent(m.id)}` : `${PUBLIC_SITE_URL}/watch/movie/${encodeURIComponent(m.id)}`)
   };
 }
 
@@ -1214,8 +1404,8 @@ export async function processNeliVoiceCommand(req: NeliAiCommandRequest): Promis
     );
   }
 
-  // 8. FIREBASE MOVIES / SERIES VOICE SEARCH & CAPABILITY-AWARE PLAYBACK
-  const explicitMovieRequest = /\b(movie|movies|filamu|film|series|tamthilia)\b/i.test(query);
+  // 8. UNIFIED CATALOG (MOVIES, SERIES, SHORTS, ANIME, ADULT/18+, FIREBASE) VOICE SEARCH & PLAYBACK
+  const explicitMovieRequest = /\b(movie|movies|filamu|film|series|tamthilia|shorts?|short\s*drama|short\s*tv|anime|midnight|adult|18\+)\b/i.test(query);
   if (explicitMovieRequest) {
     const matchedMovies = matchFirebaseMovies(query);
     const sinemaZetu = getOnlineChannelPool().find((c) => c.id.includes('sinema') || c.name.toLowerCase().includes('sinema'));

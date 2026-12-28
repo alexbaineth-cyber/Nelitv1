@@ -4,9 +4,13 @@ import {
   processNeliBrainInput,
 } from './engine.ts';
 import { neliBrainMemory } from './memory.ts';
-import { getRegistryCounts, listRegisteredCommands } from './registry.ts';
+import { getCatalogBreakdown, getRegistryCounts, listRegisteredCommands } from './registry.ts';
 import { getPublicScreenCatalog, normalizePlatform } from './screenMap.ts';
 import type { BrainClientContextInput } from './types.ts';
+
+const PUBLIC_SITE_URL = (
+  process.env.NELITV_PUBLIC_URL || 'https://nelitv.ai.studio'
+).replace(/\/+$/, '');
 
 // Lightweight sliding-window rate limiter per IP for /api/brain/*
 const RATE_LIMIT_WINDOW_MS = 60_000;
@@ -102,6 +106,7 @@ export function registerNeliBrainRoutes(
     const counts = getRegistryCounts();
     return res.json({
       success: true,
+      baseUrl: PUBLIC_SITE_URL,
       engine: 'neli-brain-local-v1',
       mode: 'local-rule-based',
       externalAiEnabled: false,
@@ -119,6 +124,7 @@ export function registerNeliBrainRoutes(
         'RESPONSE',
       ],
       commands: counts,
+      catalog: getCatalogBreakdown(),
     });
   });
 

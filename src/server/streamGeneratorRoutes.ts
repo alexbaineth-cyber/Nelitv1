@@ -311,7 +311,7 @@ export function registerStreamGeneratorRoutes(
       if (reqHost && parsed.host.toLowerCase() === reqHost) return true;
       const host = parsed.hostname.toLowerCase();
       return (
-        host === 'your-max-tv-tanzania-live-tv-sports.ai.studio' ||
+        host === 'nelitv.ai.studio' ||
         host.endsWith('.ai.studio') ||
         host === 'localhost' ||
         host === '127.0.0.1' ||

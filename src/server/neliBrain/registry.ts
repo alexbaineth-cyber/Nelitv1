@@ -128,7 +128,7 @@ function searchLiveChannelsLocal(query: string, limit = 6): BrainContentItem[] {
 
 async function searchVodCatalogReal(opts: {
   query?: string;
-  contentType?: 'all' | 'movie' | 'series' | 'short_drama' | 'anime';
+  contentType?: 'all' | 'movie' | 'series' | 'short_drama' | 'anime' | 'adult';
   genre?: string;
   actor?: string;
   sortBy?: 'latest' | 'popular' | 'rating';
@@ -139,10 +139,13 @@ async function searchVodCatalogReal(opts: {
   const qNorm = normalizeText(opts.query || '');
   const genreNorm = normalizeText(opts.genre || '');
   const actorNorm = normalizeText(opts.actor || '');
+  const includeAdult = Boolean(opts.allowAdult || opts.contentType === 'adult');
 
   const snap = getCatalogSnapshot();
   const basePool = snap.items.filter((item) => {
-    if (!opts.allowAdult && (item.isAdult || item.ageRating === '18+')) return false;
+    const isAdultItem = Boolean(item.isAdult || item.ageRating === '18+');
+    if (!includeAdult && isAdultItem) return false;
+    if (opts.contentType === 'adult') return isAdultItem;
     if (opts.contentType && opts.contentType !== 'all' && item.contentType !== opts.contentType) {
       return false;
     }
@@ -236,8 +239,15 @@ async function searchVodCatalogReal(opts: {
       const existingIds = new Set(scored.map((s) => s.id));
       for (const item of edgeItems) {
         if (existingIds.has(item.id)) continue;
-        if (!opts.allowAdult && (item.isAdult || item.ageRating === '18+')) continue;
-        if (opts.contentType && opts.contentType !== 'all' && item.contentType !== opts.contentType) {
+        const isAdultItem = Boolean(item.isAdult || item.ageRating === '18+');
+        if (!includeAdult && isAdultItem) continue;
+        if (opts.contentType === 'adult' && !isAdultItem) continue;
+        if (
+          opts.contentType &&
+          opts.contentType !== 'all' &&
+          opts.contentType !== 'adult' &&
+          item.contentType !== opts.contentType
+        ) {
           continue;
         }
         if (genreNorm) {
@@ -598,14 +608,32 @@ const COMMAND_DEFINITIONS: CommandDefinition[] = [
       { name: 'sortBy', type: 'enum', enumValues: ['latest', 'popular', 'rating'], required: false, description: 'Optional sort order.' },
     ],
     examples: ['Tafuta Spider-Man', 'Search Batman'],
-    execute: async (params, ctx) => {
+    execute: async (params, ctx, opts) => {
       const query = String(params.query || '');
       const genre = params.genre ? String(params.genre) : undefined;
       const sortBy = params.sortBy as 'latest' | 'popular' | 'rating' | undefined;
+      const qLower = query.toLowerCase();
+      const wantsAdult = /\b(adult|18\+|midnight|wakubwa|xxx)\b/i.test(qLower);
+      const wantsShort = /\b(short\s*drama|short\s*tv|shorts?)\b/i.test(qLower);
+      const wantsAnime = /\b(anime|katuni|animation)\b/i.test(qLower);
+      const inferredType = wantsAdult
+        ? 'adult'
+        : wantsShort
+        ? 'short_drama'
+        : wantsAnime
+        ? 'anime'
+        : 'all';
 
       const [vodHits, liveHits] = await Promise.all([
-        searchVodCatalogReal({ query, genre, sortBy, limit: 8 }),
-        Promise.resolve(query ? searchLiveChannelsLocal(query, 3) : []),
+        searchVodCatalogReal({
+          query: wantsAdult && /^(adult|18\+|midnight|wakubwa)$/i.test(qLower.trim()) ? '' : query,
+          contentType: inferredType,
+          genre,
+          sortBy,
+          limit: 8,
+          allowAdult: wantsAdult && Boolean(opts?.ageVerified || wantsAdult),
+        }),
+        Promise.resolve(query && !wantsAdult ? searchLiveChannelsLocal(query, 3) : []),
       ]);
       const combined = [...liveHits, ...vodHits].slice(0, 10);
       ctx.lastSearchQuery = query || genre || null;
@@ -2118,5 +2146,20 @@ export function getRegistryCounts() {
     supported,
     partial,
     unsupported,
+  };
+}
+
+export function getCatalogBreakdown() {
+  const stats = neliAiKnowledge.getStats();
+  return {
+    total: stats.totalCatalogItems,
+    movies: stats.moviesCount,
+    series: stats.seriesCount,
+    shorts: stats.shortsCount,
+    anime: stats.animeCount,
+    adult: stats.adultCount,
+    firebase: stats.firebaseMovies + stats.firebaseSeries,
+    channels: getAllLiveChannels().length,
+    vodShardsLoaded: stats.vodShardsLoaded,
   };
 }

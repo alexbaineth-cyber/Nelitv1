@@ -15,7 +15,7 @@ interface LiveTokenState {
   refreshIntervalSeconds?: number;
 }
 
-const BASE_URL = 'https://your-max-tv-tanzania-live-tv-sports.ai.studio';
+const BASE_URL = 'https://nelitv.ai.studio';
 const APP_AUTH_KEY = 'neli_sec_9971ab4f7831d8e0e5c9429b9f71c';
 
 function formatCountdown(expSeconds: number | null, nowSec: number): string {

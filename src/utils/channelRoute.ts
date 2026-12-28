@@ -29,12 +29,12 @@ export function getChannelRouteSlug(channel: Channel): string {
 
 /**
  * Returns the full shareable URL for a channel.
- * Example: "https://your-max-tv-tanzania-live-tv-sports.ai.studio/azam-one"
+ * Example: "https://nelitv.ai.studio/azam-one"
  */
 export function getChannelShareUrl(channel: Channel): string {
   const origin = typeof window !== 'undefined' && window.location.origin
     ? window.location.origin
-    : 'https://your-max-tv-tanzania-live-tv-sports.ai.studio';
+    : 'https://nelitv.ai.studio';
   const slug = getChannelRouteSlug(channel);
   return `${origin}/${slug}`;
 }

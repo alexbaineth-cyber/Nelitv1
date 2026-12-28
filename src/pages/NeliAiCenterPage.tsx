@@ -42,6 +42,14 @@ interface AiCenterConfig {
   createdAt: string;
   stats: {
     onlineChannels: number;
+    totalCatalogItems?: number;
+    moviesCount?: number;
+    seriesCount?: number;
+    shortsCount?: number;
+    animeCount?: number;
+    adultCount?: number;
+    vodCatalogTotal?: number;
+    vodShardsLoaded?: number;
     firebaseMovies: number;
     firebaseSeries: number;
     firebaseEpisodes: number;
@@ -76,6 +84,10 @@ interface AiCenterConfig {
     transcribe?: string;
     knowledge: string;
     movies: string;
+    catalog?: string;
+    brainStatus?: string;
+    brainScreens?: string;
+    assetlinks?: string;
   };
 }
 
@@ -325,10 +337,14 @@ export const NeliAiCenterPage: React.FC<NeliAiCenterPageProps> = ({ onBack }) =>
   };
 
   const permanentKey = config?.apiKey || 'neli_ai_live_255_tanzania_center_key_01';
-  const commandUrl = config?.endpoints.command || 'https://your-max-tv-tanzania-live-tv-sports.ai.studio/v1/neli-ai/command';
-  const commandsCatalogUrl = config?.endpoints.commandsCatalog || 'https://your-max-tv-tanzania-live-tv-sports.ai.studio/v1/neli-ai/commands';
-  const knowledgeUrl = config?.endpoints.knowledge || 'https://your-max-tv-tanzania-live-tv-sports.ai.studio/v1/neli-ai/knowledge';
-  const moviesUrl = config?.endpoints.movies || 'https://your-max-tv-tanzania-live-tv-sports.ai.studio/v1/neli-ai/movies';
+  const commandUrl = config?.endpoints.command || 'https://nelitv.ai.studio/v1/neli-ai/command';
+  const commandsCatalogUrl = config?.endpoints.commandsCatalog || 'https://nelitv.ai.studio/v1/neli-ai/commands';
+  const knowledgeUrl = config?.endpoints.knowledge || 'https://nelitv.ai.studio/v1/neli-ai/knowledge';
+  const moviesUrl = config?.endpoints.movies || 'https://nelitv.ai.studio/v1/neli-ai/movies';
+  const catalogUrl = config?.endpoints.catalog || 'https://nelitv.ai.studio/v1/neli-ai/catalog';
+  const brainStatusUrl = config?.endpoints.brainStatus || 'https://nelitv.ai.studio/api/brain/status';
+  const brainScreensUrl = config?.endpoints.brainScreens || 'https://nelitv.ai.studio/api/brain/screens';
+  const assetlinksUrl = config?.endpoints.assetlinks || 'https://nelitv.ai.studio/.well-known/assetlinks.json';
 
   const codeSnippets: Record<'curl' | 'kotlin' | 'web' | 'python', string> = {
     curl: `curl -X POST "${commandUrl}" \\
@@ -528,11 +544,17 @@ print("Girl Voice EN:", data["speech_text_en"])`
           <div className="rounded-xl bg-[#121722] border border-white/10 p-4">
             <div className="flex items-center gap-2 text-xs text-slate-400 mb-1">
               <Database className="w-4 h-4 text-[#1ce783]" />
-              Firebase Movies
+              All Linked Content
             </div>
-            <div className="text-2xl font-extrabold text-white">{config?.stats.firebaseMovies ?? 133}</div>
-            <div className="text-[11px] text-slate-500 mt-0.5">
-              +{config?.stats.firebaseSeries ?? 2} Series · 15m Sync
+            <div className="text-2xl font-extrabold text-white">
+              {(config?.stats.totalCatalogItems ?? config?.stats.firebaseMovies ?? 0).toLocaleString()}
+            </div>
+            <div className="text-[11px] text-slate-500 mt-0.5 leading-snug">
+              {(config?.stats.moviesCount ?? config?.stats.firebaseMovies ?? 0).toLocaleString()} Movies ·{' '}
+              {(config?.stats.seriesCount ?? config?.stats.firebaseSeries ?? 0).toLocaleString()} Series ·{' '}
+              {(config?.stats.shortsCount ?? 0).toLocaleString()} Shorts ·{' '}
+              {(config?.stats.animeCount ?? 0).toLocaleString()} Anime ·{' '}
+              {(config?.stats.adultCount ?? 0).toLocaleString()} 18+
             </div>
           </div>
 
@@ -602,7 +624,11 @@ print("Girl Voice EN:", data["speech_text_en"])`
               { id: 'cmd', label: 'Command API (GET & POST)', url: commandUrl },
               { id: 'cat', label: '1,300+ Commands Catalog (GET)', url: commandsCatalogUrl },
               { id: 'know', label: 'Knowledge Sync (GET)', url: knowledgeUrl },
-              { id: 'mov', label: 'Firebase Movies API (GET)', url: moviesUrl }
+              { id: 'mov', label: 'Unified Catalog API (GET)', url: moviesUrl },
+              { id: 'allcat', label: 'All Content Alias (GET)', url: catalogUrl },
+              { id: 'bstat', label: 'Neli Brain Status (GET)', url: brainStatusUrl },
+              { id: 'bscr', label: 'NeliPlay Screen Map (GET)', url: brainScreensUrl },
+              { id: 'alink', label: 'Android App Links (JSON)', url: assetlinksUrl }
             ].map((ep) => (
               <div
                 key={ep.id}
