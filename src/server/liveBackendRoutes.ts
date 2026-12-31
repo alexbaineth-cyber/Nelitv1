@@ -162,9 +162,140 @@ export const LIVE_BACKEND_CHANNELS: ServerLiveChannelConfig[] = [
   },
 ];
 
-const CHANNEL_MAP = new Map<string, ServerLiveChannelConfig>(
-  LIVE_BACKEND_CHANNELS.map((ch) => [ch.id, ch])
-);
+export const GITHUB_CHANNELS_JSON_URL =
+  'https://raw.githubusercontent.com/baynith1/Nelitv/refs/heads/main/channels.json';
+
+interface RawGithubChannel {
+  id?: string;
+  name?: string;
+  logo?: string;
+  category?: string;
+  streamFormat?: string;
+  drmType?: string;
+  streamUrl?: string;
+  clearKeys?: Record<string, string>;
+}
+
+const GITHUB_CACHE_TTL_MS = 5 * 60_000;
+let githubChannelsCache: ServerLiveChannelConfig[] = [...LIVE_BACKEND_CHANNELS];
+let githubLastFetchedAt = 0;
+let githubFetchInflight: Promise<ServerLiveChannelConfig[]> | null = null;
+let githubSourceActive = false;
+
+function normalizeChannelName(raw: string): string {
+  return String(raw || '')
+    .toLowerCase()
+    .replace(/\bhd\b/g, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .replace(/\bsports\b/g, 'sport')
+    .trim();
+}
+
+function buildChannelLookupMaps(list: ServerLiveChannelConfig[]) {
+  const byId = new Map<string, ServerLiveChannelConfig>();
+  const byName = new Map<string, ServerLiveChannelConfig>();
+  for (const ch of list) {
+    if (ch.id) byId.set(ch.id.toLowerCase(), ch);
+    const norm = normalizeChannelName(ch.name);
+    if (norm && !byName.has(norm)) byName.set(norm, ch);
+  }
+  return { byId, byName };
+}
+
+let channelMaps = buildChannelLookupMaps(githubChannelsCache);
+
+function sanitizeGithubChannel(raw: RawGithubChannel): ServerLiveChannelConfig | null {
+  const id = typeof raw?.id === 'string' ? raw.id.trim() : '';
+  const name = typeof raw?.name === 'string' ? raw.name.trim() : '';
+  if (!id || !name) return null;
+  const streamFormat: 'dash' | 'hls' =
+    String(raw?.streamFormat || 'dash').toLowerCase() === 'hls' ? 'hls' : 'dash';
+  const streamUrl = typeof raw?.streamUrl === 'string' ? raw.streamUrl.trim() : '';
+  const rawKeys = raw?.clearKeys && typeof raw.clearKeys === 'object' ? raw.clearKeys : {};
+  const clearKeys: Record<string, string> = {};
+  for (const [k, v] of Object.entries(rawKeys)) {
+    const kk = String(k || '').trim();
+    const vv = String(v || '').trim();
+    if (kk && vv) clearKeys[kk] = vv;
+  }
+  return { id, name, streamFormat, streamUrl, clearKeys };
+}
+
+async function loadBackendChannelsFromGithub(force = false): Promise<ServerLiveChannelConfig[]> {
+  const now = Date.now();
+  if (!force && githubLastFetchedAt > 0 && now - githubLastFetchedAt < GITHUB_CACHE_TTL_MS) {
+    return githubChannelsCache;
+  }
+  if (!force && githubFetchInflight) {
+    return githubFetchInflight;
+  }
+
+  const task = (async () => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 7000);
+    try {
+      const resp = await fetch(GITHUB_CHANNELS_JSON_URL, {
+        method: 'GET',
+        headers: { Accept: 'application/json' },
+        cache: 'no-store',
+        signal: controller.signal,
+      });
+      if (!resp.ok) {
+        return githubChannelsCache;
+      }
+      const data = await resp.json();
+      const rawList: RawGithubChannel[] = Array.isArray(data?.channels)
+        ? data.channels
+        : Array.isArray(data)
+        ? data
+        : [];
+      const sanitized = rawList
+        .map(sanitizeGithubChannel)
+        .filter((x): x is ServerLiveChannelConfig => Boolean(x));
+
+      if (sanitized.length > 0) {
+        // Merge in any fallback entries missing from GitHub so existing IDs remain available
+        const merged = new Map<string, ServerLiveChannelConfig>();
+        for (const fb of LIVE_BACKEND_CHANNELS) {
+          merged.set(fb.id.toLowerCase(), fb);
+        }
+        for (const ch of sanitized) {
+          merged.set(ch.id.toLowerCase(), ch);
+        }
+        githubChannelsCache = Array.from(merged.values());
+        channelMaps = buildChannelLookupMaps(githubChannelsCache);
+        githubLastFetchedAt = Date.now();
+        githubSourceActive = true;
+        // Clear stale tickets only for channels whose URL changed on GitHub
+        for (const ch of sanitized) {
+          const prev = ticketCache.get(ch.id);
+          if (prev && prev.stream_url !== ch.streamUrl && ch.streamUrl) {
+            ticketCache.delete(ch.id);
+          }
+        }
+      }
+      return githubChannelsCache;
+    } catch {
+      return githubChannelsCache;
+    } finally {
+      clearTimeout(timer);
+    }
+  })().finally(() => {
+    githubFetchInflight = null;
+  });
+
+  githubFetchInflight = task;
+  return task;
+}
+
+function findBackendChannelConfig(idOrName: string): ServerLiveChannelConfig | undefined {
+  const clean = idOrName.trim();
+  if (!clean) return undefined;
+  return (
+    channelMaps.byId.get(clean.toLowerCase()) ||
+    channelMaps.byName.get(normalizeChannelName(clean))
+  );
+}
 
 interface ResolvedLiveTicket {
   id: string;
@@ -178,7 +309,7 @@ interface ResolvedLiveTicket {
   expires_in: number;
   renew_after: number;
   relay: boolean;
-  source: 'local_backend' | 'upstream_live';
+  source: 'github_raw_json' | 'local_backend' | 'upstream_live';
   cachedAt: number;
   validUntil: number;
 }
@@ -207,7 +338,7 @@ function extractFirstKeyPair(clearKeys: Record<string, string>): { kid: string; 
 
 function toPublicManifestUrl(channelId: string, rawManifest?: string): string {
   const trimmed = (rawManifest || '').trim();
-  if (!trimmed) return '';
+  if (!trimmed) return `/api/live/manifest?channel=${encodeURIComponent(channelId)}`;
   if (/^https?:\/\//i.test(trimmed)) return trimmed;
   if (trimmed.startsWith('/')) return `${UPSTREAM_ORIGIN}${trimmed}`;
   return `/api/live/manifest?channel=${encodeURIComponent(channelId)}`;
@@ -243,7 +374,7 @@ async function fetchUpstreamTicket(
     const upstreamKid = typeof data?.kid === 'string' ? data.kid.trim() : '';
     const upstreamKey = typeof data?.clear_key === 'string' ? data.clear_key.trim() : '';
 
-    // Merge ClearKeys: prefer fresh upstream key, fall back to server config keys
+    // Merge ClearKeys: prefer fresh upstream key, fall back to GitHub backend keys
     const mergedKeys: Record<string, string> = { ...(localCfg?.clearKeys || {}) };
     if (upstreamKid && upstreamKey) {
       mergedKeys[upstreamKid] = upstreamKey;
@@ -290,14 +421,17 @@ function buildLocalTicket(cfg: ServerLiveChannelConfig): ResolvedLiveTicket {
     name: cfg.name,
     stream_type: cfg.streamFormat,
     stream_url: cfg.streamUrl,
-    manifest_url: '',
+    manifest_url:
+      cfg.streamFormat === 'dash'
+        ? `/api/live/manifest?channel=${encodeURIComponent(cfg.id)}`
+        : '',
     kid,
     clear_key,
     clearKeys: { ...cfg.clearKeys },
     expires_in: 3600,
     renew_after: 3240,
     relay: false,
-    source: 'local_backend',
+    source: githubSourceActive ? 'github_raw_json' : 'local_backend',
     cachedAt: now,
     validUntil: now + 30 * 60_000,
   };
@@ -307,8 +441,10 @@ async function resolveLiveChannel(
   channelId: string,
   fresh = false
 ): Promise<ResolvedLiveTicket | null> {
-  const cleanId = channelId.trim();
-  const cfg = CHANNEL_MAP.get(cleanId);
+  await loadBackendChannelsFromGithub(fresh);
+
+  const cfg = findBackendChannelConfig(channelId);
+  const cleanId = cfg?.id || channelId.trim();
   const now = Date.now();
 
   // 1) Serve instantly from RAM cache if valid and not forced fresh
@@ -319,21 +455,14 @@ async function resolveLiveChannel(
     }
   }
 
-  // 2) For static non-expiring local HLS streams (Amagi, Akamaized, BozzTV), serve immediately (<2ms)
-  if (!fresh && cfg && cfg.streamFormat === 'hls' && cfg.streamUrl && !isCdn77UrlExpired(cfg.streamUrl)) {
+  // 2) For valid non-expired GitHub JSON streams (both DASH ClearKey and HLS), serve DIRECTLY (<5ms!)
+  if (!fresh && cfg && cfg.streamUrl && !isCdn77UrlExpired(cfg.streamUrl)) {
     const local = buildLocalTicket(cfg);
     ticketCache.set(cleanId, local);
     return local;
   }
 
-  // 3) For local non-expired DASH streams, serve immediately when valid
-  if (!fresh && cfg && cfg.streamFormat === 'dash' && cfg.streamUrl && !isCdn77UrlExpired(cfg.streamUrl)) {
-    const local = buildLocalTicket(cfg);
-    ticketCache.set(cleanId, local);
-    return local;
-  }
-
-  // 4) Single-flight refresh from upstream server when URL is expired, empty, or fresh=1
+  // 3) Single-flight refresh from upstream server when URL is expired, empty, or fresh=1
   const existing = inflightResolutions.get(cleanId);
   if (existing && !fresh) return existing;
 
@@ -343,7 +472,7 @@ async function resolveLiveChannel(
       ticketCache.set(cleanId, live);
       return live;
     }
-    // Fallback to stored backend entry if upstream is momentarily unreachable
+    // Fallback to GitHub/stored backend entry if upstream is momentarily unreachable
     if (cfg && cfg.streamUrl) {
       return buildLocalTicket(cfg);
     }
@@ -357,33 +486,40 @@ async function resolveLiveChannel(
 }
 
 /**
- * Silently pre-warms DASH tickets in RAM on server boot & every 25m so channel switches
- * respond in <10ms instead of waiting ~4s for upstream cold resolution.
+ * Silently refreshes GitHub raw channels.json and pre-warms tickets on server boot.
+ * Skipped on serverless (Vercel) where requests resolve on demand.
  */
 function startLiveTicketPrewarmer(): void {
+  if (process.env.VERCEL) return;
+
   const warmAll = async () => {
-    const targets = LIVE_BACKEND_CHANNELS.filter(
-      (ch) => ch.streamFormat === 'dash' || !ch.streamUrl
-    );
-    for (let i = 0; i < targets.length; i += 3) {
-      const batch = targets.slice(i, i + 3);
+    const list = await loadBackendChannelsFromGithub(true);
+    const targets = list.filter((ch) => ch.streamFormat === 'dash' || !ch.streamUrl);
+    for (let i = 0; i < targets.length; i += 4) {
+      const batch = targets.slice(i, i + 4);
       await Promise.all(
         batch.map((ch) => resolveLiveChannel(ch.id, false).catch(() => null))
       );
     }
   };
 
-  setTimeout(() => void warmAll(), 1500);
-  setInterval(() => void warmAll(), 25 * 60_000);
+  setTimeout(() => void warmAll(), 1000);
+  setInterval(() => {
+    void loadBackendChannelsFromGithub(true).catch(() => null);
+  }, GITHUB_CACHE_TTL_MS);
 }
 
 export function registerLiveBackendRoutes(app: Express): void {
-  // List all backend-configured live channels (no ClearKey secrets leaked in list response)
-  app.get('/api/live/channels', (_req: Request, res: Response) => {
+  // List all backend-configured live channels powered by GitHub raw JSON
+  app.get('/api/live/channels', async (req: Request, res: Response) => {
+    const fresh = req.query.fresh === '1' || req.query.fresh === 'true';
+    const list = await loadBackendChannelsFromGithub(fresh);
     res.setHeader('Cache-Control', 'no-store');
     res.json({
-      count: LIVE_BACKEND_CHANNELS.length,
-      channels: LIVE_BACKEND_CHANNELS.map((ch) => ({
+      source: githubSourceActive ? 'github_raw_json' : 'local_backend',
+      sourceUrl: GITHUB_CHANNELS_JSON_URL,
+      count: list.length,
+      channels: list.map((ch) => ({
         id: ch.id,
         name: ch.name,
         title: ch.name,
@@ -395,12 +531,12 @@ export function registerLiveBackendRoutes(app: Express): void {
     });
   });
 
-  // Resolve playback URL + ClearKey ticket for any channel ID (instant RAM cache + auto-refresh)
+  // Resolve playback URL + ClearKey ticket directly from GitHub raw JSON backend (instant RAM cache)
   app.get('/api/live/play', async (req: Request, res: Response) => {
     const channelId = String(req.query.channel || '').trim();
     const fresh = req.query.fresh === '1' || req.query.fresh === 'true';
 
-    if (!channelId || !/^[a-f0-9]{24}$/i.test(channelId)) {
+    if (!channelId || channelId.length > 80) {
       res.status(400).json({ error: 'Invalid or missing channel ID' });
       return;
     }
@@ -428,15 +564,33 @@ export function registerLiveBackendRoutes(app: Express): void {
     });
   });
 
-  // Optional same-origin DASH ClearKey manifest proxy
+  // Same-origin DASH manifest proxy fallback (prefers direct GitHub backend URL first)
   app.get('/api/live/manifest', async (req: Request, res: Response) => {
     const channelId = String(req.query.channel || '').trim();
-    if (!channelId || !/^[a-f0-9]{24}$/i.test(channelId)) {
+    if (!channelId || channelId.length > 80) {
       res.status(400).send('Invalid channel ID');
       return;
     }
     try {
-      const upstreamUrl = `${UPSTREAM_API_BASE}?path=${encodeURIComponent('/api/v1/manifest')}&channel=${encodeURIComponent(channelId)}&mode=clearkey`;
+      await loadBackendChannelsFromGithub(false);
+      const cfg = findBackendChannelConfig(channelId);
+      const resolvedId = cfg?.id || channelId;
+
+      if (cfg?.streamUrl && !isCdn77UrlExpired(cfg.streamUrl)) {
+        const directResp = await fetch(cfg.streamUrl, {
+          method: 'GET',
+          headers: { Accept: 'application/dash+xml, application/xml, */*' },
+        }).catch(() => null);
+        if (directResp?.ok) {
+          const xml = await directResp.text();
+          res.setHeader('Content-Type', 'application/dash+xml; charset=utf-8');
+          res.setHeader('Cache-Control', 'no-store');
+          res.send(xml);
+          return;
+        }
+      }
+
+      const upstreamUrl = `${UPSTREAM_API_BASE}?path=${encodeURIComponent('/api/v1/manifest')}&channel=${encodeURIComponent(resolvedId)}&mode=clearkey`;
       const resp = await fetch(upstreamUrl, {
         method: 'GET',
         headers: { Accept: 'application/dash+xml, application/xml, */*' },

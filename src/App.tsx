@@ -44,6 +44,9 @@ import { readContinueWatching, saveContinueWatching } from './utils/neliVoiceBri
 import type { BrainContentItem } from './server/neliBrain/types.ts';
 import { Home, Search, Download, User } from 'lucide-react';
 
+// Keep Neli AI hidden from regular users upfront for now; admin routes (/neli-ai, /api/brain/chat) remain active.
+const SHOW_PUBLIC_AI_ASSISTANT = false;
+
 type ActiveRouteTab =
   | 'home'
   | 'watch'
@@ -649,7 +652,15 @@ function MainApp() {
   return (
     <div className="min-h-screen bg-[#0A0A0F] text-slate-100 selection:bg-[#F41E83] selection:text-white flex flex-col">
       <AdsterraGlobalScripts
-        enabled={!isAdFree && (activeTab === 'home' || activeTab === 'watch')}
+        enabled={
+          !isAdFree &&
+          !paywallOpen &&
+          !isLoginModalOpen &&
+          !ageGateOpen &&
+          (activeTab === 'home' ||
+            (activeTab === 'watch' &&
+              !isChannelLocked(resolvedSelectedChannel, hasActiveSubscription)))
+        }
       />
       {showSplash && <CinematicSplash onComplete={handleSplashComplete} />}
 
@@ -962,7 +973,7 @@ function MainApp() {
 
       <OfflineIndicator />
 
-      {activeTab !== 'neli-ai' && (
+      {SHOW_PUBLIC_AI_ASSISTANT && activeTab !== 'neli-ai' && (
         <NeliVoiceAssistant
           channels={healthyChannels}
           currentScreen={activeTab}

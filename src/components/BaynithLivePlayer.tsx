@@ -370,17 +370,28 @@ export const BaynithLivePlayer: React.FC<BaynithLivePlayerProps> = ({
           },
         });
 
-        // CRITICAL: Never play stream_url directly for ClearKey DASH — use server manifest_url
-        const manifestToLoad = hasClearKey
-          ? ticket.resolvedManifestUrl
-          : ticket.stream_url || ticket.resolvedManifestUrl;
+        // Prefer direct backend stream_url with ClearKeys configured in Shaka for instant startup,
+        // and fall back cleanly to the same-origin manifest proxy if direct load fails.
+        const primaryUrl = ticket.stream_url || ticket.resolvedManifestUrl;
+        const fallbackUrl =
+          ticket.resolvedManifestUrl && ticket.resolvedManifestUrl !== primaryUrl
+            ? ticket.resolvedManifestUrl
+            : '';
 
-        if (!manifestToLoad) {
+        if (!primaryUrl) {
           throw new Error('No playable manifest returned by server.');
         }
 
         setProgressTarget(62, 'Loading stream…');
-        await player.load(manifestToLoad);
+        try {
+          await player.load(primaryUrl);
+        } catch (primaryErr) {
+          if (fallbackUrl && !unmountedRef.current && seq === loadSeqRef.current) {
+            await player.load(fallbackUrl);
+          } else {
+            throw primaryErr;
+          }
+        }
         if (unmountedRef.current || seq !== loadSeqRef.current) return;
 
         setProgressTarget(86, 'Buffering video…');

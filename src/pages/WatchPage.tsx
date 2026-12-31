@@ -338,7 +338,7 @@ export const WatchPage: React.FC<WatchPageProps> = ({
                       <span>{isFavorite ? 'Imependwa' : 'Penda'}</span>
                     </button>
 
-                    {isAdFree ? (
+                    {isAdFree || isLocked ? (
                       <button
                         type="button"
                         onClick={handleCopyChannelLink}
@@ -382,7 +382,7 @@ export const WatchPage: React.FC<WatchPageProps> = ({
             )}
 
             {/* Single Compact Banner BELOW Video Player & Details (auto-hides if no-fill) */}
-            {!isFullViewport && <AdBanner mode="compact" />}
+            {!isFullViewport && !isLocked && <AdBanner mode="compact" />}
           </div>
 
           {/* Right Column: Live Channels List first + single 300x250 cleanly below */}
@@ -448,7 +448,7 @@ export const WatchPage: React.FC<WatchPageProps> = ({
                 </div>
               </div>
 
-              <AdsterraBanner variant="300x250" />
+              {!isLocked && <AdsterraBanner variant="300x250" />}
             </div>
           )}
         </div>

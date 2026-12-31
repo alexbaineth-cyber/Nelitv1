@@ -93,8 +93,22 @@ export function warmBaynithConnection(): void {
   preconnectOrigin(BAYNITH_ORIGIN);
 }
 
+const AZAM_NAME_TO_BACKEND_ID: Array<[RegExp, string]> = [
+  [/\bazam\s*one\b/i, '6b2f1f250e11253066120051'],
+  [/\bazam\s*two\b/i, '6b2f1f250e11253066120052'],
+  [/\bazam\s*sports?\s*1\b/i, '6b2f1f250e11253066120053'],
+  [/\bazam\s*sports?\s*2\b/i, '6b2f1f250e11253066120054'],
+  [/\bazam\s*sports?\s*3\b/i, '6b2f1f250e11253066120055'],
+  [/\bazam\s*sports?\s*4\b/i, '6b2f1f250e11253066120056'],
+  [/\bazam\s*sports?\s*5\b/i, '6b2f1f250e11253066120057'],
+  [/\bsinema\s*zetu\b/i, '6b2f215e19088d6c3f28acd0'],
+  [/\bcrown\s*tv\b/i, '6b2f215e19088d6c3f28acd1'],
+  [/\butv\b/i, '6b2f215e19088d6c3f28acd2'],
+  [/\bnickelodeon\b/i, '6b2f215e19088d6c3f28acd4'],
+];
+
 /**
- * Extracts a backend live channel ID from a Channel object without using embeds or hardcoded stream URLs.
+ * Extracts a backend live channel ID from a Channel object without using slow embeds.
  */
 export function extractBaynithChannelId(channel?: Partial<Channel> | null): string | null {
   if (!channel) return null;
@@ -118,6 +132,13 @@ export function extractBaynithChannelId(channel?: Partial<Channel> | null): stri
     if (apiMatch) return apiMatch[1];
   }
 
+  const name = typeof channel.name === 'string' ? channel.name.trim() : '';
+  if (name) {
+    for (const [re, id] of AZAM_NAME_TO_BACKEND_ID) {
+      if (re.test(name)) return id;
+    }
+  }
+
   return null;
 }
 
@@ -136,37 +157,45 @@ export async function fetchBaynithChannels(force = false): Promise<BaynithChanne
 
   const req = (async () => {
     try {
-      const [localResp, upstreamResp] = await Promise.allSettled([
-        fetch('/api/live/channels', { headers: { Accept: 'application/json' }, cache: 'no-store' }),
-        fetch(`${BAYNITH_API_BASE}?path=/123/channels`, { headers: { Accept: 'application/json' } }),
-      ]);
-
       const merged = new Map<string, BaynithChannelEntry>();
 
-      if (localResp.status === 'fulfilled' && localResp.value.ok) {
-        const localJson = await localResp.value.json();
-        const items: BaynithChannelEntry[] = Array.isArray(localJson?.channels)
-          ? localJson.channels
-          : [];
-        for (const it of items) {
-          if (it.id) merged.set(it.id, it);
+      // Prefer our fast backend (/api/live/channels powered by GitHub raw JSON)
+      try {
+        const localResp = await fetch('/api/live/channels', {
+          headers: { Accept: 'application/json' },
+          cache: 'no-store',
+        });
+        if (localResp.ok) {
+          const localJson = await localResp.json();
+          const items: BaynithChannelEntry[] = Array.isArray(localJson?.channels)
+            ? localJson.channels
+            : [];
+          for (const it of items) {
+            if (it.id) merged.set(it.id, it);
+          }
         }
-      }
+      } catch {}
 
-      if (upstreamResp.status === 'fulfilled' && upstreamResp.value.ok) {
-        const upJson = await upstreamResp.value.json();
-        const items: BaynithChannelEntry[] = Array.isArray(upJson?.channels)
-          ? upJson.channels
-          : [];
-        for (const it of items) {
-          if (!it.id) continue;
-          const existing = merged.get(it.id);
-          merged.set(it.id, {
-            ...existing,
-            ...it,
-            title: it.title || it.name || existing?.title || 'Live Channel',
+      // Only query slow upstream if our backend returned nothing
+      if (merged.size === 0) {
+        try {
+          const upstreamResp = await fetch(`${BAYNITH_API_BASE}?path=/123/channels`, {
+            headers: { Accept: 'application/json' },
           });
-        }
+          if (upstreamResp.ok) {
+            const upJson = await upstreamResp.json();
+            const items: BaynithChannelEntry[] = Array.isArray(upJson?.channels)
+              ? upJson.channels
+              : [];
+            for (const it of items) {
+              if (!it.id) continue;
+              merged.set(it.id, {
+                ...it,
+                title: it.title || it.name || 'Live Channel',
+              });
+            }
+          }
+        } catch {}
       }
 
       const result = Array.from(merged.values());

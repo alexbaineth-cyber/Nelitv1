@@ -807,7 +807,7 @@ function removeAdsterraGlobalScriptsFromDom() {
   if (typeof document === 'undefined') return;
   document
     .querySelectorAll(
-      `script[src^="${ADSTERRA_POPUNDER_SRC}"], script[src^="${ADSTERRA_SOCIAL_BAR_SRC}"], script[src*="capitalhospitals.org"], script[src*="czernik.org"], script[src*="highperformanceformat.com"]`
+      `script[src^="${ADSTERRA_POPUNDER_SRC}"], script[src^="${ADSTERRA_SOCIAL_BAR_SRC}"], script[src*="capitalhospitals.org"], script[src*="czernik.org"], script[src*="highperformanceformat.com"], iframe[src*="highperformanceformat.com"], iframe[src*="czernik.org"], iframe[src*="capitalhospitals.org"]`
     )
     .forEach((el) => el.remove());
 }
@@ -835,7 +835,7 @@ export const AdsterraGlobalScripts: React.FC<AdsterraGlobalScriptsProps> = ({
     const path = window.location.pathname.toLowerCase();
     const search = window.location.search.toLowerCase();
     if (
-      /^\/(embed|api|server|nelitv-server|search|account|about|dmca|terms|contact|download|apk|privacy)(\/|$)/.test(path) ||
+      /^\/(embed|api|server|nelitv-server|search|account|about|dmca|terms|contact|download|apk|privacy|neli-ai|brain-chat|premium|payment|checkout|subscribe|vip|verify|verification)(\/|$)/.test(path) ||
       /[?&]view=(server|api|stream-generator|apk)/.test(search)
     ) {
       setAdBlockerDetected(false);

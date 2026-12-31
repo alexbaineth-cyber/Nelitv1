@@ -4964,8 +4964,31 @@ app.get(['/nelitv-non-azam-channels.pdf', '/baynithalex/api/channels/non-azam.pd
   return res.sendFile(file);
 });
 
-// 13. Ensure /api and /server routes open the NeliTv Portal SPA in production / Vercel
+// 13. Ensure /api, /api/brain/chat, and /server routes open cleanly in production / Vercel
 if (process.env.NODE_ENV === 'production' || process.env.VERCEL) {
+  app.get(['/api/brain/chat', '/api/brain/chat/'], (req: Request, res: Response) => {
+    const wantsHtml = (req.headers.accept || '').includes('text/html');
+    if (!wantsHtml) {
+      return res.json({
+        success: true,
+        endpoint: `${PUBLIC_SITE_URL}/api/brain/chat`,
+        method: 'POST',
+        ui: `${PUBLIC_SITE_URL}/api/brain/chat`,
+        description: 'Send POST JSON { message, sessionId, context } to talk to Neli Brain, or open this URL in a browser for the Admin Chat Testing Console.'
+      });
+    }
+    const candidates = [
+      path.join(__dirname, 'dist', 'index.html'),
+      path.join(process.cwd(), 'dist', 'index.html')
+    ];
+    for (const candidate of candidates) {
+      if (fs.existsSync(candidate)) {
+        return res.sendFile(candidate);
+      }
+    }
+    return res.redirect(302, '/');
+  });
+
   app.get(['/api', '/api/', '/server', '/server/', '/server/stream-generator', '/server/stream-generator/', '/nelitv-server', '/nelitv-server/'], (req: Request, res: Response) => {
     const candidates = [
       path.join(__dirname, 'dist', 'index.html'),
