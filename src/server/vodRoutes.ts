@@ -269,24 +269,26 @@ async function computeSearch(
 }
 
 export function registerVodRoutes(app: Express): void {
-  // Warm disk cache immediately & kick off non-blocking background refresh + enrichment
+  // Warm disk cache immediately; only spawn background intervals on persistent servers (not Vercel serverless)
   loadWarmCatalogCache();
-  setTimeout(() => {
-    void refreshCatalog(false);
-  }, 500);
-  setTimeout(() => {
-    void startBackgroundEnrichment(15);
-  }, 4000);
+  if (!process.env.VERCEL) {
+    setTimeout(() => {
+      void refreshCatalog(false);
+    }, 500);
+    setTimeout(() => {
+      void startBackgroundEnrichment(15);
+    }, 4000);
 
-  // Background refresh every 15 minutes
-  setInterval(() => {
-    void refreshCatalog(false);
-  }, 15 * 60_000).unref();
+    // Background refresh every 15 minutes
+    setInterval(() => {
+      void refreshCatalog(false);
+    }, 15 * 60_000).unref();
 
-  // Gentle ongoing auto-translation & TMDB enrichment sweep every 5 minutes
-  setInterval(() => {
-    void startBackgroundEnrichment(10);
-  }, 5 * 60_000).unref();
+    // Gentle ongoing auto-translation & TMDB enrichment sweep every 5 minutes
+    setInterval(() => {
+      void startBackgroundEnrichment(10);
+    }, 5 * 60_000).unref();
+  }
 
   // 1. Health, category breakdown & NeliPlay Worker CDN meta (non-secret booleans & counts only)
   app.get('/api/vod/health', (_req: Request, res: Response) => {

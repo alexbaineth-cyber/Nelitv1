@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import type { VodContentType, VodEpisode, VodItem, VodSeason } from '../types/vod.ts';
 import {
@@ -15,7 +16,9 @@ import {
   isTmdbPoster,
 } from './vodTmdb.ts';
 
-const DATA_DIR = path.resolve(process.cwd(), '.data');
+const DATA_DIR = process.env.VERCEL
+  ? path.join(os.tmpdir(), 'nelitv-data')
+  : path.resolve(process.cwd(), '.data');
 const CATALOG_CACHE_PATH = path.join(DATA_DIR, 'vod-catalog-cache.json');
 const CACHE_SCHEMA_VERSION = 2;
 

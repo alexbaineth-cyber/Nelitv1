@@ -16,7 +16,7 @@ import {
   Info,
   Search,
   ExternalLink,
-  SlidersHorizontal,
+  X,
 } from 'lucide-react';
 import type { VodItem, VodRailsResponse, VodTabFilter } from '../types/vod.ts';
 import {
@@ -51,7 +51,7 @@ const SECTION_META: Record<
   },
   movie: {
     title: 'Movies',
-    subtitle: 'Action, drama, thriller, and latest full-length cinema.',
+    subtitle: 'Full-length action, drama, thriller, and latest cinema.',
     icon: Film,
     portrait: false,
   },
@@ -81,29 +81,69 @@ const SECTION_META: Record<
   },
 };
 
-function PosterCard({
+function PosterMedia({
+  src,
+  alt,
+  className,
+  fallbackIcon: FallbackIcon = Film,
+}: {
+  src?: string;
+  alt: string;
+  className?: string;
+  fallbackIcon?: React.ComponentType<{ className?: string }>;
+}) {
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [src]);
+
+  if (!src || failed) {
+    return (
+      <div className="w-full h-full flex flex-col items-center justify-center p-3 text-center bg-gradient-to-br from-[#1b1b29] via-[#12121A] to-[#1a0f18]">
+        <FallbackIcon className="w-7 h-7 text-slate-500 mb-2" />
+        <span className="text-[11px] font-medium text-slate-400 line-clamp-2">{alt}</span>
+      </div>
+    );
+  }
+
+  return (
+    <img
+      src={src}
+      alt={alt}
+      referrerPolicy="no-referrer"
+      loading="lazy"
+      onError={() => setFailed(true)}
+      className={className}
+    />
+  );
+}
+
+function RailPosterCard({
   item,
   portrait,
   rank,
+  fallbackIcon,
   onClick,
 }: {
   item: VodItem;
   portrait?: boolean;
   rank?: number;
+  fallbackIcon?: React.ComponentType<{ className?: string }>;
   onClick: () => void;
 }) {
   return (
     <button
       type="button"
       onClick={onClick}
-      className={`group relative text-left shrink-0 cursor-pointer flex flex-col ${
-        rank ? 'w-[175px] sm:w-[200px] pl-6' : portrait ? 'w-[145px] sm:w-[170px]' : 'w-[150px] sm:w-[178px]'
+      className={`group relative text-left shrink-0 snap-start cursor-pointer flex flex-col focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F41E83] rounded-xl ${
+        rank ? 'w-[175px] sm:w-[198px] pl-6' : portrait ? 'w-[148px] sm:w-[170px]' : 'w-[152px] sm:w-[180px]'
       }`}
     >
       {rank !== undefined && (
         <span
           aria-hidden="true"
-          className="absolute left-0 bottom-10 z-0 text-[84px] font-black leading-none text-white/15 select-none pointer-events-none"
+          className="absolute left-0 bottom-10 z-0 text-[80px] font-black leading-none text-white/15 select-none pointer-events-none tabular-nums"
           style={{ WebkitTextStroke: '1.5px rgba(255,255,255,0.28)' }}
         >
           {rank}
@@ -114,33 +154,23 @@ function PosterCard({
           portrait || item.aspectRatio === '9:16' ? 'aspect-[9/16]' : 'aspect-[2/3]'
         }`}
       >
-        {item.posterUrl ? (
-          <img
-            src={item.posterUrl}
-            alt={item.title}
-            referrerPolicy="no-referrer"
-            loading="lazy"
-            className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
-            onError={(e) => {
-              (e.currentTarget as HTMLImageElement).style.display = 'none';
-            }}
-          />
-        ) : (
-          <div className="w-full h-full flex items-center justify-center p-3">
-            <Film className="w-7 h-7 text-slate-600" />
-          </div>
+        <PosterMedia
+          src={item.posterUrl}
+          alt={item.title}
+          fallbackIcon={fallbackIcon}
+          className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
+        />
+        <div className="absolute inset-0 bg-gradient-to-t from-[#0A0A0F]/85 via-transparent to-transparent pointer-events-none" />
+        {(item.ageRating === '18+' || item.episodes.length > 1) && (
+          <span
+            className={`absolute top-2 left-2 px-1.5 py-0.5 rounded text-[10px] font-bold text-white tabular-nums ${
+              item.ageRating === '18+' ? 'bg-[#F41E83]' : 'bg-black/75'
+            }`}
+          >
+            {item.ageRating === '18+' ? '18+' : `${item.episodes.length} Ep`}
+          </span>
         )}
-        <div className="absolute inset-0 bg-gradient-to-t from-[#0A0A0F]/85 via-transparent to-transparent" />
-        {item.ageRating === '18+' ? (
-          <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded bg-[#F41E83] text-white text-[10px] font-bold">
-            18+
-          </span>
-        ) : item.episodes.length > 1 ? (
-          <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded bg-black/75 text-white text-[10px] font-bold">
-            {item.episodes.length} Ep
-          </span>
-        ) : null}
-        <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition bg-black/35">
+        <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition duration-200 bg-black/35">
           <div className="w-10 h-10 rounded-full bg-[#F41E83] text-white flex items-center justify-center shadow-lg">
             <Play className="w-4 h-4 fill-white ml-0.5" />
           </div>
@@ -150,16 +180,81 @@ function PosterCard({
         <p className="text-xs sm:text-[13px] font-semibold text-white truncate group-hover:text-[#F41E83] transition">
           {item.title}
         </p>
-        <div className="flex items-center gap-1.5 text-[11px] text-slate-400 truncate">
+        <div className="flex items-center gap-1.5 text-[11px] text-slate-400 truncate tabular-nums">
           {item.year && <span>{item.year}</span>}
-          {item.year && <span>·</span>}
+          {item.year && <span aria-hidden="true">·</span>}
           <span className="truncate">{item.genre}</span>
-          {item.rating && (
+          {item.rating ? (
             <span className="ml-auto inline-flex items-center gap-0.5 text-amber-300 font-semibold shrink-0">
               <Star className="w-2.5 h-2.5 fill-amber-300" />
               {item.rating.toFixed(1)}
             </span>
-          )}
+          ) : null}
+        </div>
+      </div>
+    </button>
+  );
+}
+
+function VerticalGridCard({
+  item,
+  portrait,
+  fallbackIcon,
+  onClick,
+}: {
+  item: VodItem;
+  portrait?: boolean;
+  fallbackIcon?: React.ComponentType<{ className?: string }>;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="cv-auto group text-left flex flex-col cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F41E83] rounded-xl"
+    >
+      <div
+        className={`relative w-full rounded-xl overflow-hidden bg-[#12121A] border border-white/[0.07] group-hover:border-[#F41E83]/60 transition duration-200 group-hover:-translate-y-0.5 ${
+          portrait || item.aspectRatio === '9:16' ? 'aspect-[9/16]' : 'aspect-[2/3]'
+        }`}
+      >
+        <PosterMedia
+          src={item.posterUrl}
+          alt={item.title}
+          fallbackIcon={fallbackIcon}
+          className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
+        />
+        <div className="absolute inset-0 bg-gradient-to-t from-[#0A0A0F]/80 via-transparent to-transparent pointer-events-none" />
+        {(item.ageRating === '18+' || item.episodes.length > 1) && (
+          <span
+            className={`absolute top-2 left-2 px-1.5 py-0.5 rounded text-[10px] font-bold text-white tabular-nums ${
+              item.ageRating === '18+' ? 'bg-[#F41E83]' : 'bg-black/75'
+            }`}
+          >
+            {item.ageRating === '18+' ? '18+' : `${item.episodes.length} Ep`}
+          </span>
+        )}
+        <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition duration-200 bg-black/35">
+          <div className="w-10 h-10 rounded-full bg-[#F41E83] text-white flex items-center justify-center shadow-lg">
+            <Play className="w-4 h-4 fill-white ml-0.5" />
+          </div>
+        </div>
+      </div>
+
+      <div className="pt-2 space-y-0.5 min-w-0">
+        <h3 className="text-xs sm:text-[13px] font-semibold text-white truncate group-hover:text-[#F41E83] transition">
+          {item.title}
+        </h3>
+        <div className="flex items-center gap-1.5 text-[11px] text-slate-400 truncate tabular-nums">
+          {item.year && <span>{item.year}</span>}
+          {item.year && item.genre && <span aria-hidden="true">·</span>}
+          <span className="truncate">{item.genre}</span>
+          {item.rating ? (
+            <span className="ml-auto inline-flex items-center gap-0.5 text-amber-300 font-semibold shrink-0">
+              <Star className="w-2.5 h-2.5 fill-amber-300" />
+              {item.rating.toFixed(1)}
+            </span>
+          ) : null}
         </div>
       </div>
     </button>
@@ -171,14 +266,14 @@ function RailSection({
   items,
   portrait,
   ranked,
-  onSeeAll,
+  fallbackIcon,
   onSelect,
 }: {
   title: string;
   items: VodItem[];
   portrait?: boolean;
   ranked?: boolean;
-  onSeeAll?: () => void;
+  fallbackIcon?: React.ComponentType<{ className?: string }>;
   onSelect: (item: VodItem) => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -192,47 +287,37 @@ function RailSection({
     <section className="space-y-3 group/rail">
       <div className="flex items-center justify-between gap-2">
         <h2 className="text-base sm:text-xl font-bold text-white tracking-tight">{title}</h2>
-        <div className="flex items-center gap-2">
-          <div className="hidden sm:flex items-center gap-1 opacity-0 group-hover/rail:opacity-100 transition">
-            <button
-              type="button"
-              onClick={() => nudge(-1)}
-              aria-label={`Scroll ${title} left`}
-              className="w-7 h-7 rounded-full bg-[#12121A] border border-white/10 text-white flex items-center justify-center hover:bg-white/10 cursor-pointer"
-            >
-              <ChevronLeft className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => nudge(1)}
-              aria-label={`Scroll ${title} right`}
-              className="w-7 h-7 rounded-full bg-[#12121A] border border-white/10 text-white flex items-center justify-center hover:bg-white/10 cursor-pointer"
-            >
-              <ChevronRight className="w-4 h-4" />
-            </button>
-          </div>
-          {onSeeAll && (
-            <button
-              type="button"
-              onClick={onSeeAll}
-              className="text-xs font-semibold text-slate-400 hover:text-white transition cursor-pointer whitespace-nowrap"
-            >
-              See All →
-            </button>
-          )}
+        <div className="hidden sm:flex items-center gap-1 opacity-70 group-hover/rail:opacity-100 transition">
+          <button
+            type="button"
+            onClick={() => nudge(-1)}
+            aria-label={`Scroll ${title} left`}
+            className="w-8 h-8 rounded-full bg-[#12121A] border border-white/10 text-white flex items-center justify-center hover:bg-white/10 cursor-pointer"
+          >
+            <ChevronLeft className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => nudge(1)}
+            aria-label={`Scroll ${title} right`}
+            className="w-8 h-8 rounded-full bg-[#12121A] border border-white/10 text-white flex items-center justify-center hover:bg-white/10 cursor-pointer"
+          >
+            <ChevronRight className="w-4 h-4" />
+          </button>
         </div>
       </div>
 
       <div
         ref={ref}
-        className="flex gap-3.5 sm:gap-4 overflow-x-auto pb-2 scrollbar-none"
+        className="flex gap-3.5 sm:gap-4 overflow-x-auto pb-2 snap-x snap-mandatory scrollbar-none"
       >
         {items.map((item, i) => (
-          <PosterCard
+          <RailPosterCard
             key={`${title}-${item.id}`}
             item={item}
             portrait={portrait}
             rank={ranked ? i + 1 : undefined}
+            fallbackIcon={fallbackIcon}
             onClick={() => onSelect(item)}
           />
         ))}
@@ -252,7 +337,9 @@ export const VodCatalogPage: React.FC<VodCatalogPageProps> = ({
   const returnTab =
     contentType === 'short_drama' ? 'shorts' : contentType === 'movie' ? 'movies' : contentType;
 
-  const [mode, setMode] = useState<'browse' | 'grid'>('browse');
+  const catalogAnchorRef = useRef<HTMLDivElement>(null);
+  const loadMoreSentinelRef = useRef<HTMLDivElement>(null);
+
   const [rails, setRails] = useState<VodRailsResponse | null>(null);
   const [heroIdx, setHeroIdx] = useState(0);
   const [heroSaved, setHeroSaved] = useState(false);
@@ -277,6 +364,13 @@ export const VodCatalogPage: React.FC<VodCatalogPageProps> = ({
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const isFiltering =
+    selectedGenre !== 'All' ||
+    selectedCountry !== 'All' ||
+    selectedLanguage !== 'All' ||
+    selectedYear !== 'All' ||
+    filterQuery.trim().length > 0;
+
   const heroItems = rails?.hero || [];
   const activeHero = heroItems[heroIdx] || items[0];
 
@@ -284,14 +378,13 @@ export const VodCatalogPage: React.FC<VodCatalogPageProps> = ({
     setHeroSaved(activeHero ? isInMyList(activeHero.id) : false);
   }, [activeHero]);
 
-  // Auto-advance hero spotlight every 7s while browsing
   useEffect(() => {
-    if (mode !== 'browse' || heroItems.length <= 1) return;
+    if (isFiltering || heroItems.length <= 1) return;
     const timer = setInterval(() => {
       setHeroIdx((prev) => (prev + 1) % heroItems.length);
     }, 7000);
     return () => clearInterval(timer);
-  }, [mode, heroItems.length]);
+  }, [isFiltering, heroItems.length]);
 
   const loadCatalog = useCallback(
     async (
@@ -312,7 +405,7 @@ export const VodCatalogPage: React.FC<VodCatalogPageProps> = ({
           year: filters.year,
           q: filters.q,
           page: nextPage,
-          limit: 36,
+          limit: 60,
           signal,
         });
         if (!res.success) throw new Error('Could not load catalog');
@@ -340,9 +433,9 @@ export const VodCatalogPage: React.FC<VodCatalogPageProps> = ({
     [contentType]
   );
 
-  // Initial load on tab change
+  // Reset filters and fetch both highlight rails + first 60 vertical posters on tab change
+  const prevTabRef = useRef<VodTabFilter>(contentType);
   useEffect(() => {
-    setMode('browse');
     setHeroIdx(0);
     setSelectedGenre('All');
     setSelectedCountry('All');
@@ -350,17 +443,19 @@ export const VodCatalogPage: React.FC<VodCatalogPageProps> = ({
     setSelectedYear('All');
     setFilterQuery('');
     setPage(1);
+    setRails(null);
 
     const controller = new AbortController();
     fetchVodRails(contentType, controller.signal)
       .then((res) => {
         if (res.success) {
           setRails(res);
-          setTotal(res.total);
+          setTotal((prev) => (prev > 0 ? prev : res.total));
           if (res.serverTotal) setServerTotal(res.serverTotal);
         }
       })
       .catch(() => {});
+
     void loadCatalog(
       1,
       false,
@@ -370,10 +465,20 @@ export const VodCatalogPage: React.FC<VodCatalogPageProps> = ({
     return () => controller.abort();
   }, [contentType, loadCatalog]);
 
-  // Refetch filtered grid whenever filter controls change
+  // Refetch vertical grid only when user changes filters on the active tab
+  const didMountFilterRef = useRef(false);
   useEffect(() => {
-    if (mode !== 'grid') return;
+    if (!didMountFilterRef.current) {
+      didMountFilterRef.current = true;
+      prevTabRef.current = contentType;
+      return;
+    }
+    if (prevTabRef.current !== contentType) {
+      prevTabRef.current = contentType;
+      return;
+    }
     const controller = new AbortController();
+    const delay = filterQuery ? 260 : 0;
     const t = setTimeout(() => {
       void loadCatalog(
         1,
@@ -387,14 +492,49 @@ export const VodCatalogPage: React.FC<VodCatalogPageProps> = ({
         },
         controller.signal
       );
-    }, filterQuery ? 260 : 0);
+    }, delay);
     return () => {
       clearTimeout(t);
       controller.abort();
     };
-  }, [mode, selectedGenre, selectedCountry, selectedLanguage, selectedYear, filterQuery, loadCatalog]);
+  }, [contentType, selectedGenre, selectedCountry, selectedLanguage, selectedYear, filterQuery, loadCatalog]);
 
-  // Restore exact scroll position when returning from Details/Player Back button
+  // Auto-load next 60 vertical posters as user scrolls down
+  useEffect(() => {
+    const sentinel = loadMoreSentinelRef.current;
+    if (!sentinel || loading || loadingMore || page >= totalPages || error) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          void loadCatalog(page + 1, true, {
+            genre: selectedGenre,
+            country: selectedCountry,
+            language: selectedLanguage,
+            year: selectedYear,
+            q: filterQuery,
+          });
+        }
+      },
+      { rootMargin: '650px' }
+    );
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [
+    loading,
+    loadingMore,
+    page,
+    totalPages,
+    error,
+    selectedGenre,
+    selectedCountry,
+    selectedLanguage,
+    selectedYear,
+    filterQuery,
+    loadCatalog,
+  ]);
+
+  // Restore scroll position on Back navigation
   useLayoutEffect(() => {
     if (loading) return;
     const savedY = getSavedScrollPosition(scrollKey);
@@ -416,17 +556,23 @@ export const VodCatalogPage: React.FC<VodCatalogPageProps> = ({
     else onSelectItem(item, returnTab);
   };
 
-  const jumpToFilteredGrid = (genre = 'All') => {
-    setSelectedGenre(genre);
-    setMode('grid');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+  const clearFilters = () => {
+    setSelectedGenre('All');
+    setSelectedCountry('All');
+    setSelectedLanguage('All');
+    setSelectedYear('All');
+    setFilterQuery('');
+  };
+
+  const scrollToVerticalWall = () => {
+    catalogAnchorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
   return (
     <div className="min-h-screen bg-[#0A0A0F] text-slate-100 pb-24 md:pb-16">
-      {/* FULL-BLEED CINEMATIC HERO CAROUSEL (Browse Mode) */}
-      {mode === 'browse' && activeHero && (
-        <section className="relative w-full min-h-[420px] sm:min-h-[520px] overflow-hidden border-b border-white/[0.06] flex items-end">
+      {/* FULL-BLEED CINEMATIC HERO SPOTLIGHT */}
+      {!isFiltering && activeHero && (
+        <section className="relative w-full min-h-[390px] sm:min-h-[480px] overflow-hidden border-b border-white/[0.06] flex items-end">
           {(activeHero.backdropUrl || activeHero.posterUrl) && (
             <img
               key={activeHero.id}
@@ -437,42 +583,42 @@ export const VodCatalogPage: React.FC<VodCatalogPageProps> = ({
             />
           )}
           <div className="absolute inset-0 bg-gradient-to-t from-[#0A0A0F] via-[#0A0A0F]/45 to-transparent" />
-          <div className="absolute inset-0 bg-gradient-to-r from-[#0A0A0F] via-[#0A0A0F]/65 to-transparent" />
+          <div className="absolute inset-0 bg-gradient-to-r from-[#0A0A0F] via-[#0A0A0F]/70 to-transparent" />
 
-          <div className="relative z-10 w-full max-w-[1680px] mx-auto px-4 sm:px-8 pb-10 sm:pb-14 pt-20 space-y-5">
+          <div className="relative z-10 w-full max-w-[1680px] mx-auto px-4 sm:px-8 pb-9 sm:pb-12 pt-16 space-y-5">
             <div className="max-w-2xl space-y-3">
-              <div className="flex flex-wrap items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-200">
-                <span className="text-[#F41E83]">{meta.title}</span>
+              <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-slate-200 tabular-nums">
+                <span className="text-[#F41E83] font-bold">{meta.title}</span>
                 {activeHero.year && (
                   <>
-                    <span>·</span>
+                    <span aria-hidden="true">·</span>
                     <span>{activeHero.year}</span>
                   </>
                 )}
                 {activeHero.genre && (
                   <>
-                    <span>·</span>
+                    <span aria-hidden="true">·</span>
                     <span>{activeHero.genre}</span>
                   </>
                 )}
                 {activeHero.area && (
                   <>
-                    <span>·</span>
+                    <span aria-hidden="true">·</span>
                     <span>{activeHero.area}</span>
                   </>
                 )}
-                {activeHero.rating && (
+                {activeHero.rating ? (
                   <>
-                    <span>·</span>
+                    <span aria-hidden="true">·</span>
                     <span className="inline-flex items-center gap-1 text-amber-300">
                       <Star className="w-3.5 h-3.5 fill-amber-300" />
                       {activeHero.rating.toFixed(1)}
                     </span>
                   </>
-                )}
+                ) : null}
               </div>
 
-              <h1 className="text-3xl sm:text-5xl lg:text-6xl font-black text-white tracking-tight leading-[1.05]">
+              <h1 className="text-3xl sm:text-5xl lg:text-6xl font-black text-white tracking-tight leading-[1.05] text-balance">
                 {activeHero.title}
               </h1>
 
@@ -486,28 +632,16 @@ export const VodCatalogPage: React.FC<VodCatalogPageProps> = ({
                 <button
                   type="button"
                   onClick={() => openPlayer(activeHero)}
-                  className="px-5 sm:px-6 py-2.5 sm:py-3 rounded-xl neli-neon-gradient neli-neon-glow hover:brightness-110 text-white font-extrabold text-xs sm:text-sm inline-flex items-center gap-2 transition cursor-pointer"
+                  className="min-h-[44px] px-5 sm:px-6 py-2.5 rounded-xl neli-neon-gradient neli-neon-glow hover:brightness-110 text-white font-bold text-xs sm:text-sm inline-flex items-center gap-2 transition cursor-pointer whitespace-nowrap shrink-0"
                 >
                   <Play className="w-4 h-4 fill-white" />
                   <span>Watch Now</span>
                 </button>
 
-                {activeHero.trailerUrl && (
-                  <a
-                    href={activeHero.trailerUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="px-4 sm:px-5 py-2.5 sm:py-3 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-white font-semibold text-xs sm:text-sm inline-flex items-center gap-2 transition backdrop-blur-sm"
-                  >
-                    <ExternalLink className="w-4 h-4" />
-                    <span>Trailer</span>
-                  </a>
-                )}
-
                 <button
                   type="button"
                   onClick={() => setHeroSaved(toggleMyList(activeHero))}
-                  className={`px-4 sm:px-5 py-2.5 sm:py-3 rounded-xl border font-semibold text-xs sm:text-sm inline-flex items-center gap-2 transition backdrop-blur-sm cursor-pointer ${
+                  className={`min-h-[44px] px-4 sm:px-5 py-2.5 rounded-xl border font-semibold text-xs sm:text-sm inline-flex items-center gap-2 transition backdrop-blur-sm cursor-pointer whitespace-nowrap shrink-0 ${
                     heroSaved
                       ? 'bg-[#F41E83] border-[#F41E83] text-white'
                       : 'bg-white/10 hover:bg-white/20 border-white/15 text-white'
@@ -520,17 +654,29 @@ export const VodCatalogPage: React.FC<VodCatalogPageProps> = ({
                 <button
                   type="button"
                   onClick={() => openDetails(activeHero)}
-                  className="px-4 sm:px-5 py-2.5 sm:py-3 rounded-xl bg-transparent hover:bg-white/10 text-white font-semibold text-xs sm:text-sm inline-flex items-center gap-2 transition cursor-pointer"
+                  className="min-h-[44px] px-4 py-2.5 rounded-xl bg-white/5 hover:bg-white/12 text-white font-semibold text-xs sm:text-sm inline-flex items-center gap-2 transition cursor-pointer whitespace-nowrap shrink-0"
                 >
                   <Info className="w-4 h-4" />
                   <span>Details</span>
                 </button>
+
+                {activeHero.trailerUrl && (
+                  <a
+                    href={activeHero.trailerUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="min-h-[44px] px-4 py-2.5 rounded-xl bg-transparent hover:bg-white/10 text-slate-200 font-semibold text-xs sm:text-sm inline-flex items-center gap-2 transition whitespace-nowrap shrink-0"
+                  >
+                    <ExternalLink className="w-4 h-4" />
+                    <span>Trailer</span>
+                  </a>
+                )}
               </div>
             </div>
 
             {/* Carousel Controls */}
             {heroItems.length > 1 && (
-              <div className="flex items-center justify-between gap-4 pt-2">
+              <div className="flex items-center justify-between gap-4 pt-1">
                 <div className="flex items-center gap-1.5">
                   {heroItems.map((h, i) => (
                     <button
@@ -565,11 +711,11 @@ export const VodCatalogPage: React.FC<VodCatalogPageProps> = ({
 
                 <button
                   type="button"
-                  onClick={() => jumpToFilteredGrid('All')}
-                  className="px-3.5 py-2 rounded-lg bg-[#12121A]/85 hover:bg-white/10 border border-white/15 text-xs font-semibold text-white inline-flex items-center gap-1.5 cursor-pointer"
+                  onClick={scrollToVerticalWall}
+                  className="px-3.5 py-2 rounded-lg bg-[#12121A]/85 hover:bg-white/10 border border-white/15 text-xs font-semibold text-white inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 tabular-nums"
                 >
-                  <SlidersHorizontal className="w-3.5 h-3.5 text-[#F41E83]" />
-                  <span>Browse All {total > 0 ? `(${total.toLocaleString()})` : ''}</span>
+                  <span>All {total > 0 ? total.toLocaleString() : meta.title}</span>
+                  <ChevronDown className="w-3.5 h-3.5 text-[#F41E83]" />
                 </button>
               </div>
             )}
@@ -577,141 +723,69 @@ export const VodCatalogPage: React.FC<VodCatalogPageProps> = ({
         </section>
       )}
 
-      <div className="max-w-[1680px] mx-auto px-4 sm:px-8 pt-7 space-y-10">
-        {/* BROWSE RAILS VIEW */}
-        {mode === 'browse' && (
-          <>
-            {rails ? (
-              <>
-                <RailSection
-                  title="Recommended For You"
-                  items={rails.recommended}
-                  portrait={meta.portrait}
-                  onSeeAll={() => jumpToFilteredGrid('All')}
-                  onSelect={openPlayer}
-                />
-                <RailSection
-                  title="Most Watched"
-                  items={rails.mostWatched}
-                  portrait={meta.portrait}
-                  ranked
-                  onSeeAll={() => jumpToFilteredGrid('All')}
-                  onSelect={openPlayer}
-                />
-                <RailSection
-                  title="Recently Added · What's New"
-                  items={rails.recentlyAdded}
-                  portrait={meta.portrait}
-                  onSeeAll={() => jumpToFilteredGrid('All')}
-                  onSelect={openPlayer}
-                />
-                <RailSection
-                  title="Top of the Week"
-                  items={rails.topOfWeek}
-                  portrait={meta.portrait}
-                  onSeeAll={() => jumpToFilteredGrid('All')}
-                  onSelect={openPlayer}
-                />
-                {rails.genreRows.map((row) => (
-                  <RailSection
-                    key={row.genre}
-                    title={row.genre}
-                    items={row.items}
-                    portrait={meta.portrait}
-                    onSeeAll={() => jumpToFilteredGrid(row.genre)}
-                    onSelect={openPlayer}
-                  />
-                ))}
-              </>
-            ) : (
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4">
-                {Array.from({ length: 12 }).map((_, i) => (
-                  <div key={`sk-${i}`} className="aspect-[2/3] rounded-xl bg-[#12121A] animate-pulse" />
-                ))}
-              </div>
-            )}
-
-            {/* All Titles CTA */}
-            <div className="flex justify-center pt-2">
-              <button
-                type="button"
-                onClick={() => jumpToFilteredGrid('All')}
-                className="px-6 py-3 rounded-xl bg-[#12121A] hover:bg-[#F41E83] border border-white/10 hover:border-[#F41E83] text-white text-sm font-bold transition inline-flex items-center gap-2 cursor-pointer"
-              >
-                <SlidersHorizontal className="w-4 h-4" />
-                <span>
-                  Explore All {meta.title} ({total.toLocaleString()} titles
-                  {serverTotal > 0 ? ` · ${serverTotal.toLocaleString()} searchable` : ''})
-                </span>
-              </button>
-            </div>
-          </>
+      <div className="max-w-[1680px] mx-auto px-4 sm:px-8 pt-7 space-y-9">
+        {/* TOP 2 CURATED HORIZONTAL RAILS */}
+        {!isFiltering && rails && (
+          <div className="space-y-8">
+            <RailSection
+              title="Recommended For You"
+              items={rails.recommended}
+              portrait={meta.portrait}
+              fallbackIcon={Icon}
+              onSelect={openPlayer}
+            />
+            <RailSection
+              title="Most Watched"
+              items={rails.mostWatched}
+              portrait={meta.portrait}
+              ranked
+              fallbackIcon={Icon}
+              onSelect={openPlayer}
+            />
+          </div>
         )}
 
-        {/* FULL FILTER GRID VIEW (Screenshot 4 style) */}
-        {mode === 'grid' && (
-          <div className="space-y-5">
-            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-3 border-b border-white/[0.08]">
-              <div className="space-y-1">
-                <div className="flex items-center gap-3">
-                  <button
-                    type="button"
-                    onClick={() => setMode('browse')}
-                    className="px-2.5 py-1 rounded-lg bg-[#12121A] hover:bg-white/10 border border-white/10 text-xs font-semibold text-slate-300 inline-flex items-center gap-1 cursor-pointer"
-                  >
-                    <ChevronLeft className="w-3.5 h-3.5" />
-                    Highlights
-                  </button>
-                  <span className="text-xs font-bold uppercase tracking-wider text-[#F41E83] flex items-center gap-1.5">
-                    <Icon className="w-3.5 h-3.5" />
-                    {meta.title}
-                  </span>
-                </div>
-                <h1 className="text-2xl sm:text-3xl font-extrabold text-white">{meta.title}</h1>
-                <p className="text-xs text-slate-400 tabular-nums">
-                  {total.toLocaleString()} titles available · Showing {items.length}
-                  {serverTotal > 0 ? ` · ${serverTotal.toLocaleString()} searchable` : ''}
-                </p>
-              </div>
+        {/* ENDLESS VERTICAL POSTER WALL — ALL THE WAY DOWN */}
+        <section ref={catalogAnchorRef} className="space-y-5 scroll-mt-20 pt-2 border-t border-white/[0.06]">
+          <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 pt-3">
+            <div className="space-y-1">
+              <h2 className="text-xl sm:text-2xl font-extrabold text-white tracking-tight">
+                {isFiltering ? `Filtered ${meta.title}` : `All ${meta.title}`}
+              </h2>
+              <p className="text-xs text-slate-400 tabular-nums">
+                {total.toLocaleString()} titles available
+                {items.length > 0 ? ` · Showing ${items.length.toLocaleString()}` : ''}
+                {serverTotal > 0 ? ` · ${serverTotal.toLocaleString()} searchable` : ''}
+              </p>
+            </div>
 
-              <div className="relative w-full lg:max-w-sm">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <div className="relative flex-1 sm:flex-none sm:w-64">
                 <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
                 <input
                   type="text"
                   value={filterQuery}
                   onChange={(e) => setFilterQuery(e.target.value)}
-                  placeholder={`Search ${meta.title.toLowerCase()}, country...`}
-                  className="w-full pl-9 pr-4 py-2 rounded-lg bg-[#12121A] border border-white/10 text-xs sm:text-sm text-white placeholder-slate-400 focus:outline-none focus:border-[#F41E83]"
+                  placeholder={`Search ${meta.title.toLowerCase()}...`}
+                  className="w-full min-h-[40px] pl-9 pr-8 py-2 rounded-lg bg-[#12121A] border border-white/10 text-xs sm:text-sm text-white placeholder-slate-400 focus:outline-none focus:border-[#F41E83]"
                 />
+                {filterQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setFilterQuery('')}
+                    aria-label="Clear search"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
               </div>
-            </div>
 
-            {/* Genre Row */}
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none">
-              <span className="text-[11px] font-semibold text-slate-400 mr-1 shrink-0">Genre:</span>
-              {genres.map((g) => (
-                <button
-                  key={g}
-                  type="button"
-                  onClick={() => setSelectedGenre(g)}
-                  className={`px-3 py-1.5 rounded-lg text-[11px] font-semibold whitespace-nowrap shrink-0 transition cursor-pointer ${
-                    selectedGenre === g
-                      ? 'bg-white text-[#0A0A0F]'
-                      : 'bg-[#12121A] text-slate-300 border border-white/[0.07] hover:bg-white/10'
-                  }`}
-                >
-                  {g === 'All' ? 'All Genres' : g}
-                </button>
-              ))}
-            </div>
-
-            {/* Country & Language Dropdowns */}
-            <div className="flex flex-wrap items-center gap-2.5">
               <select
                 value={selectedCountry}
                 onChange={(e) => setSelectedCountry(e.target.value)}
                 aria-label="Filter by country"
-                className="px-3 py-2 rounded-lg bg-[#12121A] border border-white/10 text-xs font-semibold text-white focus:outline-none focus:border-[#F41E83]"
+                className="min-h-[40px] px-3 py-2 rounded-lg bg-[#12121A] border border-white/10 text-xs font-semibold text-white focus:outline-none focus:border-[#F41E83]"
               >
                 {countries.map((c) => (
                   <option key={c} value={c}>
@@ -724,7 +798,7 @@ export const VodCatalogPage: React.FC<VodCatalogPageProps> = ({
                 value={selectedLanguage}
                 onChange={(e) => setSelectedLanguage(e.target.value)}
                 aria-label="Filter by audio language"
-                className="px-3 py-2 rounded-lg bg-[#12121A] border border-white/10 text-xs font-semibold text-white focus:outline-none focus:border-[#F41E83]"
+                className="min-h-[40px] px-3 py-2 rounded-lg bg-[#12121A] border border-white/10 text-xs font-semibold text-white focus:outline-none focus:border-[#F41E83]"
               >
                 {languages.map((l) => (
                   <option key={l} value={l}>
@@ -732,145 +806,153 @@ export const VodCatalogPage: React.FC<VodCatalogPageProps> = ({
                   </option>
                 ))}
               </select>
-            </div>
 
-            {/* Year Chip Row */}
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none">
-              <span className="text-[11px] font-semibold text-slate-400 mr-1 shrink-0">Year:</span>
-              {years.map((y) => (
+              <select
+                value={selectedYear}
+                onChange={(e) => setSelectedYear(e.target.value)}
+                aria-label="Filter by year"
+                className="min-h-[40px] px-3 py-2 rounded-lg bg-[#12121A] border border-white/10 text-xs font-semibold text-white focus:outline-none focus:border-[#F41E83]"
+              >
+                {years.map((y) => (
+                  <option key={y} value={y}>
+                    {y === 'All' ? 'All Years' : y}
+                  </option>
+                ))}
+              </select>
+
+              {isFiltering && (
                 <button
-                  key={y}
                   type="button"
-                  onClick={() => setSelectedYear(y)}
-                  className={`px-3 py-1.5 rounded-lg text-[11px] font-semibold whitespace-nowrap shrink-0 transition cursor-pointer ${
-                    selectedYear === y
+                  onClick={clearFilters}
+                  className="min-h-[40px] px-3 py-2 rounded-lg bg-white/[0.08] hover:bg-white/[0.14] text-xs font-semibold text-white whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  Reset
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Genre Filter Row */}
+          {genres.length > 1 && (
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none">
+              {genres.map((g) => (
+                <button
+                  key={g}
+                  type="button"
+                  onClick={() => setSelectedGenre(g)}
+                  className={`min-h-[36px] px-3.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition cursor-pointer ${
+                    selectedGenre === g
                       ? 'bg-[#F41E83] text-white'
-                      : 'bg-[#12121A] text-slate-300 border border-white/[0.07] hover:bg-white/10'
+                      : 'bg-[#12121A] text-slate-300 border border-white/[0.07] hover:bg-white/10 hover:text-white'
                   }`}
                 >
-                  {y === 'All' ? 'All Years' : y}
+                  {g === 'All' ? 'All Genres' : g}
                 </button>
               ))}
             </div>
+          )}
 
-            {/* Grid Results */}
-            {loading ? (
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-8 gap-3.5">
-                {Array.from({ length: 16 }).map((_, i) => (
-                  <div key={`gsk-${i}`} className="aspect-[2/3] rounded-xl bg-[#12121A] animate-pulse" />
-                ))}
-              </div>
-            ) : error ? (
-              <div className="py-16 text-center rounded-2xl bg-[#12121A] border border-white/[0.08] space-y-3">
-                <p className="text-sm text-slate-300">{error}</p>
+          {/* DENSE VERTICAL POSTER GRID */}
+          {loading ? (
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-7 gap-3.5 sm:gap-4">
+              {Array.from({ length: 21 }).map((_, i) => (
+                <div
+                  key={`gsk-${i}`}
+                  className={`rounded-xl bg-[#12121A] animate-pulse ${
+                    meta.portrait ? 'aspect-[9/16]' : 'aspect-[2/3]'
+                  }`}
+                />
+              ))}
+            </div>
+          ) : error ? (
+            <div className="py-16 text-center rounded-2xl bg-[#12121A] border border-white/[0.08] space-y-3">
+              <p className="text-sm text-slate-300">{error}</p>
+              <button
+                type="button"
+                onClick={() =>
+                  void loadCatalog(1, false, {
+                    genre: selectedGenre,
+                    country: selectedCountry,
+                    language: selectedLanguage,
+                    year: selectedYear,
+                    q: filterQuery,
+                  })
+                }
+                className="min-h-[44px] px-5 py-2 rounded-lg bg-[#F41E83] text-white text-xs font-bold inline-flex items-center gap-2 cursor-pointer"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                Retry
+              </button>
+            </div>
+          ) : items.length === 0 ? (
+            <div className="py-16 text-center rounded-2xl bg-[#12121A] border border-white/[0.08] space-y-3">
+              <Icon className="w-9 h-9 text-slate-500 mx-auto" />
+              <p className="text-sm font-semibold text-white">No titles match these filters</p>
+              {isFiltering && (
                 <button
                   type="button"
-                  onClick={() =>
-                    void loadCatalog(1, false, {
-                      genre: selectedGenre,
-                      country: selectedCountry,
-                      language: selectedLanguage,
-                      year: selectedYear,
-                      q: filterQuery,
-                    })
-                  }
-                  className="px-4 py-2 rounded-lg bg-[#F41E83] text-white text-xs font-bold inline-flex items-center gap-2 cursor-pointer"
+                  onClick={clearFilters}
+                  className="px-4 py-2 rounded-lg bg-white/10 hover:bg-white/15 text-xs font-semibold text-white cursor-pointer"
                 >
-                  <RefreshCw className="w-3.5 h-3.5" />
-                  Retry
+                  Clear filters
                 </button>
+              )}
+            </div>
+          ) : (
+            <>
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-7 gap-3.5 sm:gap-4">
+                {items.map((item) => (
+                  <VerticalGridCard
+                    key={item.id}
+                    item={item}
+                    portrait={meta.portrait}
+                    fallbackIcon={Icon}
+                    onClick={() => openPlayer(item)}
+                  />
+                ))}
               </div>
-            ) : items.length === 0 ? (
-              <div className="py-16 text-center rounded-2xl bg-[#12121A] border border-white/[0.08] space-y-2">
-                <Icon className="w-9 h-9 text-slate-500 mx-auto" />
-                <p className="text-sm font-semibold text-white">No titles match these filters</p>
-              </div>
-            ) : (
-              <>
-                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-8 gap-3.5">
-                  {items.map((item) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => openPlayer(item)}
-                      className="cv-auto group text-left rounded-xl overflow-hidden bg-[#12121A] border border-white/[0.06] hover:border-[#F41E83]/50 transition cursor-pointer flex flex-col"
-                    >
-                      <div
-                        className={`relative w-full overflow-hidden bg-[#181824] ${
-                          meta.portrait || item.aspectRatio === '9:16'
-                            ? 'aspect-[9/16]'
-                            : 'aspect-[2/3]'
-                        }`}
-                      >
-                        {item.posterUrl ? (
-                          <img
-                            src={item.posterUrl}
-                            alt={item.title}
-                            referrerPolicy="no-referrer"
-                            loading="lazy"
-                            className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
-                          />
-                        ) : (
-                          <div className="w-full h-full flex items-center justify-center">
-                            <Icon className="w-7 h-7 text-slate-600" />
-                          </div>
-                        )}
-                        {item.ageRating === '18+' ? (
-                          <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded bg-[#F41E83] text-white text-[10px] font-bold">
-                            18+
-                          </span>
-                        ) : item.episodes.length > 1 ? (
-                          <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded bg-black/75 text-white text-[10px] font-bold">
-                            {item.episodes.length} Ep
-                          </span>
-                        ) : null}
-                      </div>
-                      <div className="p-2 space-y-0.5">
-                        <h3 className="text-xs font-semibold text-white truncate group-hover:text-[#F41E83]">
-                          {item.title}
-                        </h3>
-                        <div className="flex items-center justify-between text-[10px] text-slate-400">
-                          <span className="truncate">
-                            {item.year ? `${item.year} · ` : ''}
-                            {item.genre}
-                          </span>
-                          {item.rating && (
-                            <span className="inline-flex items-center gap-0.5 text-amber-300 font-semibold shrink-0 ml-1">
-                              <Star className="w-2.5 h-2.5 fill-amber-300" />
-                              {item.rating.toFixed(1)}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    </button>
-                  ))}
-                </div>
 
-                {page < totalPages && (
-                  <div className="flex justify-center pt-4">
-                    <button
-                      type="button"
-                      disabled={loadingMore}
-                      onClick={() =>
-                        void loadCatalog(page + 1, true, {
-                          genre: selectedGenre,
-                          country: selectedCountry,
-                          language: selectedLanguage,
-                          year: selectedYear,
-                          q: filterQuery,
-                        })
-                      }
-                      className="px-6 py-3 rounded-xl bg-[#12121A] hover:bg-white/10 border border-white/10 text-white text-xs sm:text-sm font-bold inline-flex items-center gap-2 transition disabled:opacity-60 cursor-pointer"
-                    >
-                      <ChevronDown className="w-4 h-4 text-[#F41E83]" />
-                      <span>{loadingMore ? 'Loading more...' : 'Load More'}</span>
-                    </button>
-                  </div>
-                )}
-              </>
-            )}
-          </div>
-        )}
+              {/* Infinite scroll sentinel + manual Load More button */}
+              {page < totalPages && (
+                <div ref={loadMoreSentinelRef} className="flex flex-col items-center gap-3 pt-6">
+                  {loadingMore && (
+                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-7 gap-3.5 sm:gap-4 w-full pb-2">
+                      {Array.from({ length: 7 }).map((_, i) => (
+                        <div
+                          key={`msk-${i}`}
+                          className={`rounded-xl bg-[#12121A] animate-pulse ${
+                            meta.portrait ? 'aspect-[9/16]' : 'aspect-[2/3]'
+                          }`}
+                        />
+                      ))}
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    disabled={loadingMore}
+                    onClick={() =>
+                      void loadCatalog(page + 1, true, {
+                        genre: selectedGenre,
+                        country: selectedCountry,
+                        language: selectedLanguage,
+                        year: selectedYear,
+                        q: filterQuery,
+                      })
+                    }
+                    className="min-h-[44px] px-7 py-2.5 rounded-xl bg-[#12121A] hover:bg-[#F41E83] border border-white/10 hover:border-[#F41E83] text-white text-xs sm:text-sm font-bold inline-flex items-center gap-2 transition disabled:opacity-60 cursor-pointer tabular-nums"
+                  >
+                    <ChevronDown className="w-4 h-4" />
+                    <span>
+                      {loadingMore
+                        ? 'Loading more titles...'
+                        : `Load More (${(total - items.length).toLocaleString()} remaining)`}
+                    </span>
+                  </button>
+                </div>
+              )}
+            </>
+          )}
+        </section>
       </div>
     </div>
   );
