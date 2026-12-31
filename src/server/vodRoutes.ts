@@ -36,6 +36,132 @@ import {
   updateCatalogItemsInPlace,
   upsertDynamicItems,
 } from './vodSources.ts';
+import { neliAiKnowledge, type FirebaseMovieItem } from './neliAiBrain.ts';
+
+function isSwahiliOrNarratedItem(item: VodItem): boolean {
+  const haystack = `${item.language || ''} ${item.area || ''} ${item.title || ''} ${item.remarks || ''} ${(item.genres || []).join(' ')} ${(item.countries || []).join(' ')}`;
+  if (/swahili|kiswahili|tafsiri|bongo|tanzania/i.test(haystack)) return true;
+  if (item.source === 'github' && /for my country/i.test(item.title || '')) return true;
+  if (item.id.startsWith('fb-') && Boolean(item.titleSw || /dj\s/i.test(item.title || ''))) return true;
+  return false;
+}
+
+function mapFirebaseMovieToVod(fb: FirebaseMovieItem): VodItem | null {
+  if (!fb || !fb.title || !fb.streamUrl) return null;
+  const posterUrl = fb.posterPath
+    ? fb.posterPath.startsWith('http')
+      ? fb.posterPath
+      : `https://image.tmdb.org/t/p/w500${fb.posterPath.startsWith('/') ? '' : '/'}${fb.posterPath}`
+    : undefined;
+  const backdropUrl = fb.backdropPath
+    ? fb.backdropPath.startsWith('http')
+      ? fb.backdropPath
+      : `https://image.tmdb.org/t/p/w1280${fb.backdropPath.startsWith('/') ? '' : '/'}${fb.backdropPath}`
+    : posterUrl;
+  const genres = Array.isArray(fb.genres) && fb.genres.length > 0 ? fb.genres : ['Drama'];
+  const id = `fb-${fb.id}`;
+  const isSw = Boolean(fb.narrated || /sw|swahili|kiswahili/i.test(fb.narrationLanguage || fb.originalLanguage || ''));
+  return {
+    id,
+    sourceId: fb.id,
+    source: 'github',
+    contentType: fb.type === 'series' ? 'series' : 'movie',
+    kind: fb.type === 'series' ? 'series' : 'movie',
+    title: fb.title,
+    originalTitle: fb.originalTitle,
+    synopsis: fb.overview || undefined,
+    posterUrl,
+    backdropUrl,
+    year: fb.year ? String(fb.year) : undefined,
+    rating: fb.rating || undefined,
+    genres,
+    genre: genres[0] || 'Drama',
+    language: isSw ? 'sw' : fb.originalLanguage || 'en',
+    area: isSw ? 'Tanzania' : undefined,
+    aspectRatio: '2:3',
+    streamUrl: fb.streamUrl,
+    episodes: [
+      {
+        id: `${id}-ep-1`,
+        title: fb.title,
+        episodeNumber: 1,
+        seasonNumber: 1,
+        streamUrl: fb.streamUrl,
+        format: fb.streamUrl.toLowerCase().includes('.m3u8') ? 'hls' : 'mp4',
+      },
+    ],
+  };
+}
+
+function getMergedCatalogWithFirebase(baseItems: VodItem[]): VodItem[] {
+  const fbAll = [...neliAiKnowledge.getMovies(), ...neliAiKnowledge.getSeries()];
+  if (fbAll.length === 0) return baseItems;
+  const seenIds = new Set(baseItems.map((it) => it.id));
+  const seenTitles = new Set(baseItems.map((it) => (it.title || '').toLowerCase().replace(/\s+/g, ' ').trim()));
+  const extras: VodItem[] = [];
+  for (const fb of fbAll) {
+    const mapped = mapFirebaseMovieToVod(fb);
+    if (!mapped) continue;
+    const normTitle = mapped.title.toLowerCase().replace(/\s+/g, ' ').trim();
+    if (seenIds.has(mapped.id) || (normTitle && seenTitles.has(normTitle))) continue;
+    seenIds.add(mapped.id);
+    if (normTitle) seenTitles.add(normTitle);
+    extras.push(mapped);
+  }
+  return extras.length > 0 ? [...baseItems, ...extras] : baseItems;
+}
+
+function globalDiscoveryScore(it: VodItem): number {
+  const yearNum = Number.parseInt(it.year || '0', 10) || 0;
+  const hasEnglish = !containsChinese(it.title);
+  const tmdbPoster = isTmdbPoster(it.posterUrl);
+  const tmdbBackdrop = Boolean(it.backdropUrl && isTmdbPoster(it.backdropUrl));
+  const isSw = isSwahiliOrNarratedItem(it);
+  return (
+    (hasEnglish ? 45 : -60) +
+    (tmdbPoster ? 32 : 0) +
+    (tmdbBackdrop ? 16 : 0) +
+    (it.tmdbId ? 14 : 0) +
+    (it.synopsis ? 6 : 0) +
+    (yearNum >= 2026 ? 24 : yearNum === 2025 ? 16 : yearNum >= 2022 ? 8 : 0) +
+    (it.rating ? Math.min(10, it.rating) * 1.8 : 0) +
+    (it.source === 'worker' ? 8 : 0) +
+    // Never artificially promote Swahili/narrated items above international releases
+    (isSw ? -18 : 0)
+  );
+}
+
+/**
+ * Gently interleaves Swahili/narrated items at most `maxRatio` (default 15%),
+ * letting international/English/global movies fill >=85% of every showcase list.
+ */
+function applySwahiliCap(items: VodItem[], maxRatio = 0.15): VodItem[] {
+  const nonSw: VodItem[] = [];
+  const sw: VodItem[] = [];
+  for (const it of items) {
+    if (isSwahiliOrNarratedItem(it)) sw.push(it);
+    else nonSw.push(it);
+  }
+  if (sw.length === 0 || nonSw.length === 0) return items;
+
+  const allowedSw = Math.max(0, Math.floor((nonSw.length * maxRatio) / (1 - maxRatio)));
+  if (allowedSw === 0) return nonSw;
+
+  const cappedSw = sw.slice(0, allowedSw);
+  const out: VodItem[] = [];
+  const step = Math.max(5, Math.round(nonSw.length / cappedSw.length));
+  let sIdx = 0;
+  for (let i = 0; i < nonSw.length; i++) {
+    out.push(nonSw[i]);
+    if ((i + 1) % step === 0 && sIdx < cappedSw.length) {
+      out.push(cappedSw[sIdx++]);
+    }
+  }
+  while (sIdx < cappedSw.length) {
+    out.push(cappedSw[sIdx++]);
+  }
+  return out;
+}
 
 const VALID_CAPTION_LANGS = new Set<CaptionLangCode>([
   'en',
@@ -346,6 +472,36 @@ export function registerVodRoutes(app: Express): void {
     });
   });
 
+  // 1b-2. Force-pull fresh movies from ALL sources (GitHub, Worker CDN, Hongniu, Firebase neliplay)
+  app.all('/api/vod/pull', async (_req: Request, res: Response) => {
+    try {
+      const before = getCatalogSnapshot().items.length;
+      await Promise.allSettled([
+        refreshCatalog(true),
+        neliAiKnowledge.syncFirebaseCatalog(true),
+      ]);
+      const snap = getCatalogSnapshot();
+      const mergedTotal = getMergedCatalogWithFirebase(snap.items).length;
+      return res.json({
+        success: true,
+        beforeCount: before,
+        afterCount: mergedTotal,
+        added: Math.max(0, mergedTotal - before),
+        sources: {
+          github: snap.githubCount,
+          worker: snap.workerCount,
+          workerShards: snap.workerShardCount,
+          hongniu: snap.hongniuCount,
+          firebaseMovies: neliAiKnowledge.getMovies().length,
+          firebaseSeries: neliAiKnowledge.getSeries().length,
+        },
+        workerMeta: snap.workerMeta || undefined,
+      });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || 'Pull failed' });
+    }
+  });
+
   // 1c. Curated Netflix/NeliPlay-style horizontal rails & hero spotlight for Movies / Series / Anime / Midnight
   app.get('/api/vod/rails', async (req: Request, res: Response) => {
     try {
@@ -358,7 +514,8 @@ export function registerVodRoutes(app: Express): void {
         void refreshCatalog(false);
       }
 
-      const pool = snap.items.filter((item) => {
+      const allPool = getMergedCatalogWithFirebase(snap.items);
+      const pool = allPool.filter((item) => {
         if (contentType === 'midnight') return Boolean(item.isAdult || item.ageRating === '18+');
         return matchesContentType(item, contentType);
       });
@@ -366,56 +523,57 @@ export function registerVodRoutes(app: Express): void {
       const withPoster = pool.filter((it) => Boolean(it.posterUrl));
       const base = withPoster.length >= 16 ? withPoster : pool;
 
-      // Score helper: favor English titles + real TMDB posters + backdrops + ratings
-      const qualityScore = (it: VodItem) =>
-        (containsChinese(it.title) ? -40 : 25) +
-        (isTmdbPoster(it.posterUrl) ? 30 : 0) +
-        (it.backdropUrl && isTmdbPoster(it.backdropUrl) ? 15 : 0) +
-        (it.tmdbId ? 10 : 0) +
-        (it.rating || 0) * 2;
-
-      // Hero spotlight: prefer English + TMDB backdrop + synopsis + high rating
+      // Hero spotlight: global English + TMDB backdrop + newest year (never over-promote Swahili)
       const heroCandidates = base
         .filter((it) => Boolean(it.backdropUrl || it.posterUrl) && Boolean(it.synopsis))
-        .sort((a, b) => qualityScore(b) - qualityScore(a) || (b.year || '').localeCompare(a.year || ''));
-      const rawHero = (heroCandidates.length >= 6 ? heroCandidates : base).slice(0, 8);
+        .sort((a, b) => globalDiscoveryScore(b) - globalDiscoveryScore(a) || (b.year || '').localeCompare(a.year || ''));
+      const rawHero = applySwahiliCap(heroCandidates.length >= 6 ? heroCandidates : base, 0.15).slice(0, 8);
 
-      // Recommended: highest rated / TMDB enriched English mix
-      const rawRecommended = [...base]
-        .sort((a, b) => qualityScore(b) - qualityScore(a))
-        .slice(0, 16);
+      // Recommended: highest scored global/TMDB English mix with <=15% Swahili share
+      const rawRecommended = applySwahiliCap(
+        [...base].sort((a, b) => globalDiscoveryScore(b) - globalDiscoveryScore(a)),
+        0.15
+      ).slice(0, 16);
 
-      // Most Watched (Top 10 ranked): prefer English/TMDB with rich episodes/ratings
-      const rawMostWatched = [...base]
-        .sort(
+      // Most Watched (Top 10 ranked): global English/TMDB with rich episodes/ratings
+      const rawMostWatched = applySwahiliCap(
+        [...base].sort(
           (a, b) =>
             (isTmdbPoster(b.posterUrl) && !containsChinese(b.title) ? 1 : 0) -
               (isTmdbPoster(a.posterUrl) && !containsChinese(a.title) ? 1 : 0) ||
             (b.rating || 0) - (a.rating || 0) ||
             (b.episodes.length || 0) - (a.episodes.length || 0)
-        )
-        .slice(0, 10);
+        ),
+        0.15
+      ).slice(0, 10);
 
       // Recently Added (newest year / date, favoring real TMDB posters & English titles)
-      const rawRecentlyAdded = [...base]
-        .sort(
+      const rawRecentlyAdded = applySwahiliCap(
+        [...base].sort(
           (a, b) =>
             (isTmdbPoster(b.posterUrl) && !containsChinese(b.title) ? 1 : 0) -
               (isTmdbPoster(a.posterUrl) && !containsChinese(a.title) ? 1 : 0) ||
             (b.year || '').localeCompare(a.year || '') ||
             (b.updatedAt || '').localeCompare(a.updatedAt || '')
-        )
-        .slice(0, 16);
+        ),
+        0.15
+      ).slice(0, 16);
 
       // Top of the Week (high rating + TMDB enriched + variety offset)
-      const weekPool = [...base]
-        .filter((it) => (it.rating || 0) >= 6 || Boolean(it.tmdbId) || isTmdbPoster(it.posterUrl))
-        .sort((a, b) => qualityScore(b) - qualityScore(a));
-      const rawTopOfWeek = (weekPool.length >= 24 ? weekPool.slice(12, 28) : base.slice(0, 16));
+      const weekPool = applySwahiliCap(
+        [...base]
+          .filter((it) => (it.rating || 0) >= 6 || Boolean(it.tmdbId) || isTmdbPoster(it.posterUrl))
+          .sort((a, b) => globalDiscoveryScore(b) - globalDiscoveryScore(a)),
+        0.15
+      );
+      const rawTopOfWeek = weekPool.length >= 24 ? weekPool.slice(12, 28) : base.slice(0, 16);
 
       // Genre rows (top 4 genres with >= 8 items)
       const byGenre = new Map<string, VodItem[]>();
-      const sortedForGenres = [...base].sort((a, b) => qualityScore(b) - qualityScore(a));
+      const sortedForGenres = applySwahiliCap(
+        [...base].sort((a, b) => globalDiscoveryScore(b) - globalDiscoveryScore(a)),
+        0.15
+      );
       for (const it of sortedForGenres) {
         for (const g of it.genres) {
           if (!g || g === 'Movie' || g === 'Series' || g === 'Latest') continue;
@@ -487,7 +645,8 @@ export function registerVodRoutes(app: Express): void {
         void refreshCatalog(false);
       }
 
-      const pool = snap.items.filter((item) => {
+      const allPool = getMergedCatalogWithFirebase(snap.items);
+      const pool = allPool.filter((item) => {
         if (contentType === 'midnight') return Boolean(item.isAdult || item.ageRating === '18+');
         if (contentType === 'all' && includeAdult) return true;
         return matchesContentType(item, contentType);
@@ -576,10 +735,19 @@ export function registerVodRoutes(app: Express): void {
         return true;
       });
 
-      const total = filtered.length;
+      // Rank browsing results by global freshness + TMDB quality (2026/2027 hits first!)
+      // and cap Swahili/narrated share to 15% only. Keep exact search unfiltered.
+      const ordered = q
+        ? filtered
+        : applySwahiliCap(
+            [...filtered].sort((a, b) => globalDiscoveryScore(b) - globalDiscoveryScore(a)),
+            0.15
+          );
+
+      const total = ordered.length;
       const totalPages = Math.max(1, Math.ceil(total / limit));
       const safePage = Math.min(page, totalPages);
-      const slice = filtered.slice((safePage - 1) * limit, safePage * limit);
+      const slice = ordered.slice((safePage - 1) * limit, safePage * limit);
 
       // Batch translate Chinese titles to English & auto-match real TMDB posters for this page slice
       const enrichedSlice = await autoTranslateAndEnrichItems(slice, {

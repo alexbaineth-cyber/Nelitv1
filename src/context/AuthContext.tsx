@@ -70,6 +70,10 @@ interface AuthContextType {
   isLoggedIn: boolean;
   hasActiveSubscription: boolean;
   isAdFree: boolean;
+  viewerCountry: string;
+  isTanzania: boolean;
+  requiresPayment: boolean;
+  isFreeRegion: boolean;
   trialRemainingSeconds: number;
   trialCompleted: boolean;
   lowBandwidthMode: boolean;
@@ -140,6 +144,50 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return localStorage.getItem(LOCAL_STORAGE_DATA_SAVER) === 'true';
   });
   const [isLoginModalOpen, setLoginModalOpen] = useState<boolean>(false);
+
+  // Tanzania-only payment gating: outside TZ all channels are free to watch
+  const [geoState, setGeoState] = useState<{
+    country: string;
+    isTanzania: boolean;
+    requiresPayment: boolean;
+  }>(() => {
+    try {
+      const raw = sessionStorage.getItem('nelitv_geo_region_v1');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (typeof parsed?.requiresPayment === 'boolean') {
+          return {
+            country: String(parsed.country || 'UNKNOWN'),
+            isTanzania: Boolean(parsed.isTanzania),
+            requiresPayment: parsed.requiresPayment,
+          };
+        }
+      }
+    } catch {}
+    return { country: 'UNKNOWN', isTanzania: true, requiresPayment: true };
+  });
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/geo/region', { headers: { Accept: 'application/json' } })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!active || !data?.success) return;
+        const next = {
+          country: String(data.country || 'UNKNOWN'),
+          isTanzania: Boolean(data.isTanzania),
+          requiresPayment: data.requiresPayment !== false,
+        };
+        setGeoState(next);
+        try {
+          sessionStorage.setItem('nelitv_geo_region_v1', JSON.stringify(next));
+        } catch {}
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const setLowBandwidthMode = (enabled: boolean) => {
     setLowBandwidthModeState(enabled);
@@ -785,6 +833,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         isLoggedIn,
         hasActiveSubscription,
         isAdFree,
+        viewerCountry: geoState.country,
+        isTanzania: geoState.isTanzania,
+        requiresPayment: geoState.requiresPayment,
+        isFreeRegion: !geoState.requiresPayment,
         trialRemainingSeconds,
         trialCompleted,
         lowBandwidthMode,

@@ -171,7 +171,7 @@ function resolveCurrentRoute(): RouteResolution {
 }
 
 function MainApp() {
-  const { isLoginModalOpen, setLoginModalOpen, hasActiveSubscription, isAdFree } = useAuth();
+  const { isLoginModalOpen, setLoginModalOpen, hasActiveSubscription, isAdFree, requiresPayment } = useAuth();
 
   const initialRoute = resolveCurrentRoute();
   const [activeTab, setActiveTabState] = useState<ActiveRouteTab>(initialRoute.tab);
@@ -197,10 +197,17 @@ function MainApp() {
   const [previousTabBeforeGate, setPreviousTabBeforeGate] = useState<ActiveRouteTab>('movies');
 
   const openPaywall = useCallback((channel?: Channel | null, planId?: string) => {
+    if (!requiresPayment) return;
     setPaywallChannel(channel || null);
     if (planId) setPaywallPlanId(planId);
     setPaywallOpen(true);
-  }, []);
+  }, [requiresPayment]);
+
+  useEffect(() => {
+    if (!requiresPayment && paywallOpen) {
+      setPaywallOpen(false);
+    }
+  }, [requiresPayment, paywallOpen]);
   const [showSplash, setShowSplash] = useState<boolean>(() => {
     try {
       if (initialRoute.tab !== 'home') return false;
@@ -450,7 +457,7 @@ function MainApp() {
   }, [selectedVodId, vodReturnTab]);
 
   const handleSelectChannel = useCallback((channel: Channel) => {
-    if (isChannelLocked(channel, hasActiveSubscription)) {
+    if (isChannelLocked(channel, hasActiveSubscription, requiresPayment)) {
       setSelectedChannel(channel);
       openPaywall(channel);
       return;
@@ -473,7 +480,7 @@ function MainApp() {
         window.history.pushState({ tab: 'watch', channelId: channel.id }, '', targetUrl);
       }
     } catch {}
-  }, [hasActiveSubscription, openPaywall]);
+  }, [hasActiveSubscription, requiresPayment, openPaywall]);
 
   const handleBrainSearch = useCallback((query: string, scope?: string) => {
     setActiveTabState('search');
@@ -558,54 +565,98 @@ function MainApp() {
     return () => window.removeEventListener('popstate', handlePopState);
   }, []);
 
-  // Update document title for non-watch tabs
+  // Update document title, description, OG tags, and canonical URL for SEO
   useEffect(() => {
-    if (activeTab === 'watch' && selectedChannel) return;
-    if (activeTab === 'download') {
-      document.title = 'Get NeliTv App & APK — Official Android Download | NeliTv';
-      const metaDesc = document.querySelector('meta[name="description"]');
-      if (metaDesc) {
-        metaDesc.setAttribute(
-          'content',
-          'Download the latest NeliTv Android App & APK for phones and Smart TVs directly from GitHub Releases.'
-        );
+    const syncHeadMeta = (title: string, description?: string) => {
+      document.title = title;
+      const ogTitle = document.querySelector('meta[property="og:title"]');
+      if (ogTitle) ogTitle.setAttribute('content', title);
+      const twTitle = document.querySelector('meta[name="twitter:title"]');
+      if (twTitle) twTitle.setAttribute('content', title);
+      if (description) {
+        const metaDesc = document.querySelector('meta[name="description"]');
+        if (metaDesc) metaDesc.setAttribute('content', description);
+        const ogDesc = document.querySelector('meta[property="og:description"]');
+        if (ogDesc) ogDesc.setAttribute('content', description);
       }
+      try {
+        const canonUrl = `${window.location.origin}${window.location.pathname}`;
+        const canon = document.querySelector('link[rel="canonical"]');
+        if (canon) canon.setAttribute('href', canonUrl);
+        const ogUrl = document.querySelector('meta[property="og:url"]');
+        if (ogUrl) ogUrl.setAttribute('content', canonUrl);
+      } catch {}
+    };
+
+    if (activeTab === 'watch' && selectedChannel) {
+      syncHeadMeta(
+        `${selectedChannel.name} Live | Watch For Free On NeliTv`,
+        selectedChannel.description || `Watch ${selectedChannel.name} live TV in HD on NeliTv.`
+      );
+      return;
+    }
+    if (activeTab === 'download') {
+      syncHeadMeta(
+        'Download NeliTv App & APK | Watch For Free On NeliTv',
+        'Download the latest NeliTv Android App & APK for phones and Smart TVs.'
+      );
     } else if (activeTab === 'home') {
-      document.title = 'NeliTv — Movies, Series, Anime, Short Dramas & Live TV';
+      syncHeadMeta(
+        'NeliTv | Watch Movies, Series, Anime, Shorts & Live TV Free',
+        'Stream thousands of Movies, TV Series, Short Dramas, Anime, and Live TV Sports in HD on NeliTv.'
+      );
     } else if (activeTab === 'movies') {
-      document.title = 'Movies | NeliTv Streaming';
+      syncHeadMeta(
+        'Latest Movies & HD Cinema | Watch For Free On NeliTv',
+        'Browse and stream thousands of full-length movies in HD for free on NeliTv.'
+      );
     } else if (activeTab === 'series') {
-      document.title = 'Series & K-Dramas | NeliTv Streaming';
+      syncHeadMeta(
+        'TV Series & K-Dramas | Watch For Free On NeliTv',
+        'Binge multi-episode TV series and K-Dramas in HD with subtitles for free on NeliTv.'
+      );
     } else if (activeTab === 'shorts') {
-      document.title = 'Short Dramas | NeliTv Streaming';
+      syncHeadMeta(
+        'Short Dramas & Mini-Series | Watch For Free On NeliTv',
+        'Watch vertical and widescreen short dramas and mini-series for free on NeliTv.'
+      );
     } else if (activeTab === 'anime') {
-      document.title = 'Anime & Animation | NeliTv Streaming';
+      syncHeadMeta(
+        'Anime, Donghua & Animation | Watch For Free On NeliTv',
+        'Stream anime, donghua, and animated movies in HD for free on NeliTv.'
+      );
     } else if (activeTab === 'midnight') {
-      document.title = 'Midnight (18+) | NeliTv Streaming';
-    } else if (activeTab === 'vod-watch') {
-      document.title = selectedVodItem ? `${selectedVodItem.title} | NeliTv Streaming` : 'Watch | NeliTv Streaming';
+      syncHeadMeta('Midnight (18+) | Watch For Free On NeliTv');
+    } else if ((activeTab === 'vod-watch' || activeTab === 'vod-details') && selectedVodItem) {
+      syncHeadMeta(
+        `${selectedVodItem.title} | Watch For Free On NeliTv`,
+        selectedVodItem.synopsis ||
+          `Watch ${selectedVodItem.title}${selectedVodItem.year ? ` (${selectedVodItem.year})` : ''} in HD with subtitles for free on NeliTv.`
+      );
+    } else if (activeTab === 'vod-watch' || activeTab === 'vod-details') {
+      syncHeadMeta('Stream Online | Watch For Free On NeliTv');
     } else if (activeTab === 'search') {
-      document.title = 'Global Search & Live TV | NeliTv';
+      syncHeadMeta('Search Movies, Series & Live TV | Watch For Free On NeliTv');
     } else if (activeTab === 'about') {
-      document.title = 'About Us | NeliTv';
+      syncHeadMeta('About Us | NeliTv');
     } else if (activeTab === 'dmca') {
-      document.title = 'DMCA & Copyright Policy | NeliTv';
+      syncHeadMeta('DMCA & Copyright Policy | NeliTv');
     } else if (activeTab === 'terms') {
-      document.title = 'Terms of Service | NeliTv';
+      syncHeadMeta('Terms of Service | NeliTv');
     } else if (activeTab === 'contact') {
-      document.title = 'Contact Us | NeliTv';
+      syncHeadMeta('Contact Us | NeliTv');
     } else if (activeTab === 'account') {
-      document.title = 'My Account | NeliTv';
+      syncHeadMeta('My Account | NeliTv');
     } else if (activeTab === 'server') {
-      document.title = 'NeliTv Server — Live Token & App Sync | NeliTv';
+      syncHeadMeta('NeliTv Server — Live Token & App Sync | NeliTv');
     } else if (activeTab === 'stream-generator') {
-      document.title = 'Temporary Stream Generator — NeliTv Server | NeliTv';
+      syncHeadMeta('Temporary Stream Generator — NeliTv Server | NeliTv');
     } else if (activeTab === 'api') {
-      document.title = 'NeliTv API & SDK | NeliTv';
+      syncHeadMeta('NeliTv API & SDK | NeliTv');
     } else if (activeTab === 'neli-ai') {
-      document.title = 'NeliTv AI Data Center & Voice API | NeliTv';
+      syncHeadMeta('NeliTv AI Data Center & Voice API | NeliTv');
     } else if (activeTab === 'brain-chat') {
-      document.title = 'Neli Brain Chat — Admin Console | NeliTv';
+      syncHeadMeta('Neli Brain Chat — Admin Console | NeliTv');
     }
   }, [activeTab, selectedChannel, selectedVodItem]);
 
@@ -659,7 +710,7 @@ function MainApp() {
           !ageGateOpen &&
           (activeTab === 'home' ||
             (activeTab === 'watch' &&
-              !isChannelLocked(resolvedSelectedChannel, hasActiveSubscription)))
+              !isChannelLocked(resolvedSelectedChannel, hasActiveSubscription, requiresPayment)))
         }
       />
       {showSplash && <CinematicSplash onComplete={handleSplashComplete} />}

@@ -502,9 +502,46 @@ class NeliAiKnowledgeBase {
       merged.push(item);
     };
 
-    // Prioritize Firebase curated items first, then full VOD catalog (Movies, Series, Shorts, Anime, 18+)
-    for (const item of fbMapped) pushUnique(item);
-    for (const item of vodMapped) pushUnique(item);
+    // Do not promote Swahili/narrated Firebase items ahead of the global catalog.
+    // Keep global VOD first and cap Swahili/narrated items at ~15% when browsing the unified feed.
+    if (sourceFilter === 'firebase' || typeFilter === 'firebase') {
+      for (const item of fbMapped) pushUnique(item);
+    } else {
+      const globalVod: FirebaseMovieItem[] = [];
+      const swahiliItems: FirebaseMovieItem[] = [];
+      const isSw = (it: FirebaseMovieItem) =>
+        Boolean(
+          it.narrated ||
+            /swahili|kiswahili|tafsiri|dj |bongo/i.test(
+              `${it.narrationLanguage || ''} ${it.originalLanguage || ''} ${it.title || ''} ${(it.genres || []).join(' ')}`
+            )
+        );
+
+      for (const item of vodMapped) {
+        if (isSw(item)) swahiliItems.push(item);
+        else globalVod.push(item);
+      }
+      for (const item of fbMapped) {
+        if (isSw(item)) swahiliItems.push(item);
+        else globalVod.push(item);
+      }
+
+      const maxSw = Math.floor(globalVod.length * (0.15 / 0.85));
+      let swIdx = 0;
+      let gIdx = 0;
+      while (gIdx < globalVod.length) {
+        for (let k = 0; k < 6 && gIdx < globalVod.length; k++) {
+          pushUnique(globalVod[gIdx++]);
+        }
+        if (swIdx < swahiliItems.length && swIdx < maxSw) {
+          pushUnique(swahiliItems[swIdx++]);
+        }
+      }
+      // Append remaining global items only (keep Swahili strictly capped to 15% unless searching explicitly)
+      while (swIdx < Math.min(swahiliItems.length, maxSw)) {
+        pushUnique(swahiliItems[swIdx++]);
+      }
+    }
 
     return merged.filter((item) => {
       if (!includeAdult && item.isAdult) return false;

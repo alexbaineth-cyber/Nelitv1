@@ -1,4 +1,9 @@
 User-agent: *
 Allow: /
+Disallow: /api/
+Disallow: /stream/
+Disallow: /neli-ai
+Disallow: /brain-chat
+Disallow: /server
 
 Sitemap: https://nelitv.ai.studio/sitemap.xml

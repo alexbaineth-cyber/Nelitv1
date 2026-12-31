@@ -19,7 +19,7 @@ export const HomePage: React.FC<HomePageProps> = ({
   onSelectChannel,
   onNavigateToPremium,
 }) => {
-  const { hasActiveSubscription } = useAuth();
+  const { hasActiveSubscription, requiresPayment } = useAuth();
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [focusedChannelIndex, setFocusedChannelIndex] = useState<number>(-1);
 
@@ -397,7 +397,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                 key={`live-rail-${ch.id}`}
                 channel={ch}
                 channelNumber={idx + 1}
-                isLocked={isChannelLocked(ch, hasActiveSubscription)}
+                isLocked={isChannelLocked(ch, hasActiveSubscription, requiresPayment)}
                 onSelectChannel={onSelectChannel}
               />
             ))}
@@ -454,7 +454,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                           channel={channel}
                           channelNumber={channelNumber > 0 ? channelNumber : flatIdx + 1}
                           isFocused={isFocused}
-                          isLocked={isChannelLocked(channel, hasActiveSubscription)}
+                          isLocked={isChannelLocked(channel, hasActiveSubscription, requiresPayment)}
                           onSelectChannel={onSelectChannel}
                         />
                       );

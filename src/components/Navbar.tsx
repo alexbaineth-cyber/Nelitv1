@@ -38,7 +38,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   onOpenDownloadModal,
   onOpenPaywall,
 }) => {
-  const { isLoggedIn, isAdFree, phone, displayName, photoURL, setLoginModalOpen } = useAuth();
+  const { isLoggedIn, isAdFree, requiresPayment, phone, displayName, photoURL, setLoginModalOpen } = useAuth();
   const isVodView =
     activeTab === 'movies' ||
     activeTab === 'series' ||
@@ -140,7 +140,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   <span className="hidden sm:inline">VIP</span>
                 </button>
               ) : (
-                onOpenPaywall && (
+                requiresPayment && onOpenPaywall && (
                   <button
                     onClick={onOpenPaywall}
                     title="Unlock All Channels + Ad-Free"

@@ -31,8 +31,8 @@ export const WatchPage: React.FC<WatchPageProps> = ({
   onOpenLoginModal,
   onPaymentInitiated
 }) => {
-  const { hasActiveSubscription, isAdFree } = useAuth();
-  const isLocked = isChannelLocked(currentChannel, hasActiveSubscription);
+  const { hasActiveSubscription, isAdFree, requiresPayment } = useAuth();
+  const isLocked = isChannelLocked(currentChannel, hasActiveSubscription, requiresPayment);
   const freeFallbacks = getFreeFallbackChannels(channels).slice(0, 2);
 
   const [favorites, setFavorites] = useState<string[]>(() => {
@@ -430,13 +430,13 @@ export const WatchPage: React.FC<WatchPageProps> = ({
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center justify-between gap-2">
                           <span className="font-semibold text-xs text-white truncate flex items-center gap-1.5">
-                            {isChannelLocked(ch, hasActiveSubscription) && (
+                            {isChannelLocked(ch, hasActiveSubscription, requiresPayment) && (
                               <Lock className="w-3 h-3 text-amber-400 shrink-0" />
                             )}
                             <span className="truncate">{ch.name}</span>
                           </span>
                           <span className="text-[10px] text-slate-400 shrink-0 tabular-nums">
-                            {isChannelLocked(ch, hasActiveSubscription) ? 'VIP' : ch.viewerCount}
+                            {isChannelLocked(ch, hasActiveSubscription, requiresPayment) ? 'VIP' : ch.viewerCount}
                           </span>
                         </div>
                         <p className="text-[11px] text-slate-400 truncate mt-0.5">

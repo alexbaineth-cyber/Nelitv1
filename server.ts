@@ -15,6 +15,8 @@ import { isFreeAccountEmail, FREE_ACCOUNTS, FREE_PLAN_NAME, FREE_EXPIRATION_LIFE
 import { registerVodRoutes } from './src/server/vodRoutes.ts';
 import { registerLiveBackendRoutes } from './src/server/liveBackendRoutes.ts';
 import { registerNeliBrainRoutes } from './src/server/neliBrain/routes.ts';
+import { registerGeoRegionRoutes } from './src/server/geoRegion.ts';
+import { buildSeoMetaForPath, injectSeoIntoHtml, registerSeoRoutes } from './src/server/seoRoutes.ts';
 import {
   channelHealthGuardian,
   manifestEdgeCache,
@@ -4899,53 +4901,11 @@ registerNeliBrainRoutes(app, (req: Request) => {
   return Boolean(verified && verified.scope === 'nelitv-portal');
 });
 
-// 11. Dynamic Sitemap Generator for Google Search Console & SEO
-app.get('/sitemap.xml', (_req: Request, res: Response) => {
-  const baseUrl = PUBLIC_SITE_URL;
-  const today = new Date().toISOString().split('T')[0];
+// 10f. Tanzania-only payment geo detection (/api/geo/region)
+registerGeoRegionRoutes(app);
 
-  const channelUrls = CHANNELS_DATA.map((ch) => {
-    const slug = getChannelRouteSlug(ch);
-    return `  <url>
-    <loc>${baseUrl}/${slug}</loc>
-    <lastmod>${today}</lastmod>
-    <changefreq>daily</changefreq>
-    <priority>0.9</priority>
-  </url>`;
-  }).join('\n');
-
-  const sitemapXml = `<?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-  <url>
-    <loc>${baseUrl}/</loc>
-    <lastmod>${today}</lastmod>
-    <changefreq>hourly</changefreq>
-    <priority>1.0</priority>
-  </url>
-  <url>
-    <loc>${baseUrl}/download</loc>
-    <lastmod>${today}</lastmod>
-    <changefreq>weekly</changefreq>
-    <priority>0.8</priority>
-  </url>
-  <url>
-    <loc>${baseUrl}/privacy</loc>
-    <lastmod>${today}</lastmod>
-    <changefreq>monthly</changefreq>
-    <priority>0.5</priority>
-  </url>
-${channelUrls}
-</urlset>`;
-
-  res.setHeader('Content-Type', 'application/xml');
-  res.send(sitemapXml);
-});
-
-// 12. Robots.txt (Crawler compliance)
-app.get('/robots.txt', (_req: Request, res: Response) => {
-  res.setHeader('Content-Type', 'text/plain');
-  res.send(`User-agent: *\nAllow: /\n\nSitemap: ${PUBLIC_SITE_URL}/sitemap.xml\n`);
-});
+// 11. Dynamic Sharded Sitemaps, Robots.txt, Googlebot Meta/JSON-LD & IndexNow (/sitemap.xml, /sitemaps/*.xml, /robots.txt, /api/seo/status)
+registerSeoRoutes(app, PUBLIC_SITE_URL);
 
 // 12b. Non-Azam, Non-Embed Direct Channels PDF Export
 app.get(['/nelitv-non-azam-channels.pdf', '/baynithalex/api/channels/non-azam.pdf'], (_req: Request, res: Response) => {
@@ -4964,7 +4924,22 @@ app.get(['/nelitv-non-azam-channels.pdf', '/baynithalex/api/channels/non-azam.pd
   return res.sendFile(file);
 });
 
-// 13. Ensure /api, /api/brain/chat, and /server routes open cleanly in production / Vercel
+function readDistIndexHtml(): string | null {
+  const candidates = [
+    path.join(__dirname, 'dist', 'index.html'),
+    path.join(process.cwd(), 'dist', 'index.html')
+  ];
+  for (const candidate of candidates) {
+    if (fs.existsSync(candidate)) {
+      try {
+        return fs.readFileSync(candidate, 'utf-8');
+      } catch {}
+    }
+  }
+  return null;
+}
+
+// 13. Ensure /api, /api/brain/chat, /server, and SEO-indexed VOD/category routes serve cleanly in production / Vercel
 if (process.env.NODE_ENV === 'production' || process.env.VERCEL) {
   app.get(['/api/brain/chat', '/api/brain/chat/'], (req: Request, res: Response) => {
     const wantsHtml = (req.headers.accept || '').includes('text/html');
@@ -4977,27 +4952,29 @@ if (process.env.NODE_ENV === 'production' || process.env.VERCEL) {
         description: 'Send POST JSON { message, sessionId, context } to talk to Neli Brain, or open this URL in a browser for the Admin Chat Testing Console.'
       });
     }
-    const candidates = [
-      path.join(__dirname, 'dist', 'index.html'),
-      path.join(process.cwd(), 'dist', 'index.html')
-    ];
-    for (const candidate of candidates) {
-      if (fs.existsSync(candidate)) {
-        return res.sendFile(candidate);
-      }
+    const html = readDistIndexHtml();
+    if (html) {
+      return res.status(200).set({ 'Content-Type': 'text/html; charset=utf-8' }).send(html);
     }
     return res.redirect(302, '/');
   });
 
+  app.get(['/vod/*', '/movies', '/series', '/shorts', '/short-drama', '/anime', '/animation', '/midnight', '/search'], (req: Request, res: Response) => {
+    const html = readDistIndexHtml();
+    if (!html) {
+      return res.redirect(302, '/');
+    }
+    const seoMeta = buildSeoMetaForPath(req, PUBLIC_SITE_URL);
+    const rendered = seoMeta ? injectSeoIntoHtml(html, seoMeta) : html;
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=120, s-maxage=600, stale-while-revalidate=3600');
+    return res.status(200).send(rendered);
+  });
+
   app.get(['/api', '/api/', '/server', '/server/', '/server/stream-generator', '/server/stream-generator/', '/nelitv-server', '/nelitv-server/'], (req: Request, res: Response) => {
-    const candidates = [
-      path.join(__dirname, 'dist', 'index.html'),
-      path.join(process.cwd(), 'dist', 'index.html')
-    ];
-    for (const candidate of candidates) {
-      if (fs.existsSync(candidate)) {
-        return res.sendFile(candidate);
-      }
+    const html = readDistIndexHtml();
+    if (html) {
+      return res.status(200).set({ 'Content-Type': 'text/html; charset=utf-8' }).send(html);
     }
     const targetView = req.path.toLowerCase().includes('stream-generator')
       ? 'stream-generator'
@@ -5057,6 +5034,33 @@ async function setupApp() {
       }
     });
 
+    // Inject dynamic Googlebot SEO tags in dev preview for HTML navigations
+    app.use(async (req: Request, res: Response, next) => {
+      const accept = req.headers.accept || '';
+      if (
+        req.method !== 'GET' ||
+        !accept.includes('text/html') ||
+        req.path.startsWith('/api/') ||
+        req.path.startsWith('/@') ||
+        req.path.startsWith('/src/') ||
+        req.path.startsWith('/node_modules/') ||
+        req.path.includes('.')
+      ) {
+        return next();
+      }
+      const seoMeta = buildSeoMetaForPath(req, PUBLIC_SITE_URL);
+      if (!seoMeta) return next();
+      try {
+        const indexPath = path.join(__dirname, 'index.html');
+        let html = fs.readFileSync(indexPath, 'utf-8');
+        html = injectSeoIntoHtml(html, seoMeta);
+        html = await vite.transformIndexHtml(req.originalUrl, html);
+        return res.status(200).set({ 'Content-Type': 'text/html; charset=utf-8' }).end(html);
+      } catch (err) {
+        return next(err);
+      }
+    });
+
     app.use(vite.middlewares);
   } else {
     const distPath = path.join(__dirname, 'dist');
@@ -5073,9 +5077,15 @@ async function setupApp() {
       }
       return res.sendFile(path.join(distPath, 'index.html'));
     });
-    app.use(express.static(distPath));
-    app.get('*', (_req: Request, res: Response) => {
-      res.sendFile(path.join(distPath, 'index.html'));
+    app.use(express.static(distPath, { index: false }));
+    app.get('*', (req: Request, res: Response) => {
+      const html = readDistIndexHtml();
+      if (!html) {
+        return res.sendFile(path.join(distPath, 'index.html'));
+      }
+      const seoMeta = buildSeoMetaForPath(req, PUBLIC_SITE_URL);
+      const rendered = seoMeta ? injectSeoIntoHtml(html, seoMeta) : html;
+      return res.status(200).set({ 'Content-Type': 'text/html; charset=utf-8' }).send(rendered);
     });
   }
 

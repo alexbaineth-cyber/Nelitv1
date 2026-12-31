@@ -37,8 +37,10 @@ export function isChannelFree(channel: Pick<Channel, 'id' | 'requiredPackages'>)
 
 export function isChannelLocked(
   channel: Pick<Channel, 'id' | 'requiredPackages'>,
-  hasActiveSubscription: boolean
+  hasActiveSubscription: boolean,
+  requiresPayment = true
 ): boolean {
+  if (!requiresPayment) return false;
   if (hasActiveSubscription) return false;
   return !isChannelFree(channel);
 }

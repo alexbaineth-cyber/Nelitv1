@@ -40,6 +40,54 @@
   },
   "rewrites": [
     {
+      "source": "/robots.txt",
+      "destination": "/api/index"
+    },
+    {
+      "source": "/sitemap.xml",
+      "destination": "/api/index"
+    },
+    {
+      "source": "/sitemaps/(.*)",
+      "destination": "/api/index"
+    },
+    {
+      "source": "/vod/(.*)",
+      "destination": "/api/index"
+    },
+    {
+      "source": "/movies",
+      "destination": "/api/index"
+    },
+    {
+      "source": "/series",
+      "destination": "/api/index"
+    },
+    {
+      "source": "/shorts",
+      "destination": "/api/index"
+    },
+    {
+      "source": "/short-drama",
+      "destination": "/api/index"
+    },
+    {
+      "source": "/anime",
+      "destination": "/api/index"
+    },
+    {
+      "source": "/animation",
+      "destination": "/api/index"
+    },
+    {
+      "source": "/midnight",
+      "destination": "/api/index"
+    },
+    {
+      "source": "/search",
+      "destination": "/api/index"
+    },
+    {
       "source": "/stream/(.*)",
       "destination": "/api/index"
     },

@@ -33,7 +33,7 @@ export const SearchPage: React.FC<SearchPageProps> = ({
   onSelectChannel,
   onSelectVodItem,
 }) => {
-  const { hasActiveSubscription } = useAuth();
+  const { hasActiveSubscription, requiresPayment } = useAuth();
   const [searchTerm, setSearchTerm] = useState(() => {
     if (typeof window === 'undefined') return '';
     return new URLSearchParams(window.location.search).get('q') || '';
@@ -379,7 +379,7 @@ export const SearchPage: React.FC<SearchPageProps> = ({
             ) : (
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3.5 sm:gap-4">
                 {filteredChannels.map((channel) => {
-                  const locked = isChannelLocked(channel, hasActiveSubscription);
+                  const locked = isChannelLocked(channel, hasActiveSubscription, requiresPayment);
                   return (
                     <button
                       key={channel.id}
